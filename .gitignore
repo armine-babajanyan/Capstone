@@ -1,0 +1,33 @@
+# Large data files (GitHub 100MB limit)
+data/raw_data/*.dta
+data/processed_data/*.rds
+data/processed_data/*.csv
+
+# Model artifacts (too large for git)
+models/rf_crisis.joblib
+models/lasso_crisis.joblib
+models/lasso_growth.joblib
+models/xgb_growth.json
+
+# R workspace
+.RData
+.RDataTmp
+.Rhistory
+.Rproj.user/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# OS files
+.DS_Store
+
+# Optuna logs (SQLite)
+results/logs/*.db
+
+# SHAP cache
+results/shap/*.npy
+
+# PDF output (regenerable)
+*.pdf
