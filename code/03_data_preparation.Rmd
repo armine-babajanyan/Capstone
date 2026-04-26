@@ -167,6 +167,7 @@ orders. These target thrift institutions and use the Docket Number as the
 join key (`id_thrift`).
 
 ```{r load-occ-old}
+
 occ_old <- read_excel("../data/raw_data/occ_old.xlsx")
 occ_old <- occ_old %>%
   rename(id_thrift = `Docket Number`)
@@ -381,21 +382,21 @@ df_clean <- df_clean %>%
 sum(df_clean$critically_undercapitalized_flag == 1, na.rm = TRUE)
 ```
 
-```{r plot-undercapitalized}
-# Visualise loss-flag counts over time
-df_clean %>%
-  group_by(year) %>%
-  summarise(fails = sum(loss_flag == 1, na.rm = TRUE)) %>%
-  ggplot(aes(x = year, y = fails)) +
-  geom_line() +
-  geom_point() +
-  labs(
-    title = "Number of Banks with Net Losses per Year",
-    x = "Year",
-    y = "Number of Banks"
-  ) +
-  theme_minimal()
-```
+# ```{r plot-undercapitalized}
+# # Visualise loss-flag counts over time
+# df_clean %>%
+#   group_by(year) %>%
+#   summarise(fails = sum(loss_flag == 1, na.rm = TRUE)) %>%
+#   ggplot(aes(x = year, y = fails)) +
+#   geom_line() +
+#   geom_point() +
+#   labs(
+#     title = "Number of Banks with Net Losses per Year",
+#     x = "Year",
+#     y = "Number of Banks"
+#   ) +
+#   theme_minimal()
+# ```
 ---
 
 ## 8. Clean Up and Composite Crisis Target
@@ -410,7 +411,7 @@ df_clean <- df_clean %>%
   select(-c(
     order_title,
     occ_old_order,
-    occ_new_order,,
+    occ_new_order,
     CITYST,
     FAILDATE,
     COST,
@@ -481,7 +482,7 @@ df_clean %>%
     `OCC (Old)`               = sum(occ_old_flag == 1, na.rm = TRUE),
     `OCC (New)`               = sum(occ_new_flag == 1, na.rm = TRUE),
     `Bank Failure`            = sum(fail_flag == 1, na.rm = TRUE),
-    `Net Loss`                = sum(loss_flag == 1, na.rm = TRUE),
+    # `Net Loss`                = sum(loss_flag == 1, na.rm = TRUE),
     `Critically Undercapitalized` = sum(critically_undercapitalized_flag == 1, na.rm = TRUE)
   ) %>%
   pivot_longer(-year, names_to = "Flag", values_to = "Count") %>%
@@ -560,7 +561,7 @@ availability and regulatory regime relevance.
 
 ```{r filter-post-1978}
 df_clean <- df_clean %>%
-  filter(year >= 1978)
+  filter(year >= 1985)
 ```
 
 
@@ -835,6 +836,7 @@ for modelling. Features are grouped into logical categories:
 - **Macroeconomic** — GDP growth, inflation, unemployment, interest rates
 
 ```{r create-model-dataset}
+
 df_model <- df_clean %>%
   select(
     # --- Identifiers (keep for splitting / reference, drop before training) ---

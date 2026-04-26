@@ -135,7 +135,7 @@ feature_groups <- list(
   "Income & staffing"   = c("ytdnonint_inc", "ytdnonint_exp",
                             "num_employees", "age"),
   "Financial ratios"    = c("capital_ratio", "roa", "roe", "nim",
-                            "cost_of_funding"),
+                            "cost_of_funding", "npl_ratio"),
   "Growth rates"        = c("asset_growth", "deposit_growth", "loan_growth",
                             "liab_growth", "equity_growth"),
   "Ratio changes"       = c("capital_ratio_chg", "roa_chg", "roe_chg",
@@ -149,8 +149,8 @@ feature_groups <- list(
                             "deposits_sd_intra", "equity_sd_intra",
                             "assets_max_decline", "loans_max_decline",
                             "deposits_max_decline", "equity_max_decline"),
-  "Macroeconomic"       = c("gdp_growth", "inflation", "unemployment",
-                            "real_int_rate", "pop_growth", "fed_funds_rate")
+  "Macroeconomic"       = c("gdp", "inflation", "unemployment",
+                            "real_int_rate", "pop_total", "fed_funds_rate")
 )
 
 # Flatten to a (feature, group) lookup
@@ -580,6 +580,43 @@ plot_density <- function(feats, title, log_x = FALSE) {
 ```
 
 ## 10. Feature Ranking by Effect Size
+
+```{r discrim-stats}
+compute_discrim <- function(feat) {
+  x <- df_model[[feat]][df_model$crisis == 0]
+  y <- df_model[[feat]][df_model$crisis == 1]
+
+  # Drop NA *and* Inf / -Inf (growth rates can blow up when lag() is ~0)
+  x <- x[is.finite(x)]
+  y <- y[is.finite(y)]
+
+  sdx <- if (length(x) > 1) sd(x) else NA_real_
+  sdy <- if (length(y) > 1) sd(y) else NA_real_
+
+  bad <- length(x) < 30 || length(y) < 30 ||
+         is.na(sdx) || is.na(sdy) ||
+         sdx == 0 || sdy == 0
+
+  if (bad) {
+    return(tibble(feature = feat,
+                  p_wilcox = NA_real_,
+                  cohen_d  = NA_real_))
+  }
+
+  w <- suppressWarnings(wilcox.test(x, y, exact = FALSE))
+  d <- tryCatch(effsize::cohen.d(y, x, na.rm = TRUE)$estimate,
+                error = function(e) NA_real_)
+
+  tibble(feature = feat,
+         p_wilcox = w$p.value,
+         cohen_d  = d)
+}
+
+discrim <- map_dfr(feat_lookup$feature, compute_discrim) %>%
+  left_join(feat_lookup, by = "feature") %>%
+  mutate(abs_d = abs(cohen_d)) %>%
+  arrange(desc(abs_d))
+```
 
 ```{r discrim-plot, fig.height=10}
 discrim %>%

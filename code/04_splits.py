@@ -29,6 +29,30 @@ def main() -> None:
     )
     print(f"  {len(df):,} rows, years {df['year'].min()}–{df['year'].max()}")
 
+    # --- Deduplicate (id_rssd, year) rows ---
+    # Upstream left_joins on enforcement-action tables can produce duplicate
+    # rows when a bank matches multiple actions in the same year.  One copy
+    # carries the real growth / change values; the other is zeroed out.
+    # Keep the row with the largest absolute sum of growth columns.
+    _growth_cols = [c for c in [
+        "asset_growth", "deposit_growth", "loan_growth",
+        "liab_growth", "equity_growth",
+        "capital_ratio_chg", "roa_chg", "roe_chg",
+        "nim_chg", "cost_of_funding_chg",
+    ] if c in df.columns]
+
+    n_before = len(df)
+    if df.duplicated(subset=config.ID_COLS).any():
+        df["_dedup_score"] = df[_growth_cols].abs().sum(axis=1)
+        df = (
+            df.sort_values("_dedup_score", ascending=False)
+              .drop_duplicates(subset=config.ID_COLS, keep="first")
+              .drop(columns="_dedup_score")
+              .sort_index()
+        )
+        print(f"  Dropped {n_before - len(df):,} duplicate (id_rssd, year) rows "
+              f"→ {len(df):,} rows remain")
+
     sanity_check(df)
 
     # Warn if any label-component flag is still sitting in the feature set.
