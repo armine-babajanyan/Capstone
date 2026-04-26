@@ -1,6 +1,8 @@
 ---
 title: "Data Preparation"
-output: pdf_document
+output:
+  pdf_document:
+    latex_engine: xelatex
 date: "2026-03-17"
 ---
 
@@ -344,20 +346,20 @@ Flag banks that post a net loss (negative `ytdnetinc`) in the *next* year.
 `lead(..., 1)` shifts the indicator forward so the flag appears on the
 current year's features.
 
-```{r loss-flag}
-df_clean <- df_clean %>%
-  arrange(id_rssd, year) %>%
-  group_by(id_rssd) %>%
-  mutate(
-    loss_flag = lead(ifelse(ytdnetinc > 0, 0, 1), 1)
-  ) %>%
-  ungroup()
-```
+# ```{r loss-flag}
+# df_clean <- df_clean %>%
+#   arrange(id_rssd, year) %>%
+#   group_by(id_rssd) %>%
+#   mutate(
+#     loss_flag = lead(ifelse(ytdnetinc > 0, 0, 1), 1)
+#   ) %>%
+#   ungroup()
+# ```
 
-```{r count-losses}
-# Sanity check: total bank-years followed by a net loss
-sum(df_clean$loss_flag, na.rm = TRUE)
-```
+# ```{r count-losses}
+# # Sanity check: total bank-years followed by a net loss
+# sum(df_clean$loss_flag, na.rm = TRUE)
+# ```
 
 ### 7.2 Critically Undercapitalised Flag
 
@@ -434,7 +436,7 @@ classification models.
 df_clean <- df_clean %>%
   mutate(
     crisis = if_else(
-      if_any(c(notice_flag, occ_new_flag, occ_old_flag, fail_flag, loss_flag, critically_undercapitalized_flag), ~ .x == 1),
+      if_any(c(notice_flag, occ_new_flag, occ_old_flag, fail_flag, critically_undercapitalized_flag), ~ .x == 1),
       1L, 0L
     )
   )
@@ -850,7 +852,7 @@ df_model <- df_clean %>%
     num_employees, age,
 
     # --- Financial ratios ---
-    capital_ratio, roa, roe, nim, cost_of_funding,
+    capital_ratio, roa, roe, nim, cost_of_funding, npl_ratio,
 
     # --- Growth rates ---
     asset_growth, deposit_growth, loan_growth, liab_growth, equity_growth,
@@ -874,8 +876,8 @@ df_model <- df_clean %>%
     assets_max_decline, loans_max_decline, deposits_max_decline, equity_max_decline,
 
     # --- Macroeconomic ---
-    gdp_growth, inflation, unemployment, real_int_rate,
-    pop_growth, fed_funds_rate,
+    gdp, inflation, unemployment, real_int_rate,
+    pop_total, fed_funds_rate,
   ) %>%
   # Drop rows with no target or outside the study period
   filter(!is.na(crisis) & year >= 1978 & !is.na(growth))
@@ -907,7 +909,7 @@ high_cor_df <- data.frame(
   cor  = cm[idx]
 ) %>% arrange(desc(abs(cor)))
 
-high_cor_df   # Review — identify pairs with |r| > 0.8 for potential removal
+head(high_cor_df, 100)  
 ```
 
 ---

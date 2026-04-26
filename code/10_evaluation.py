@@ -34,9 +34,11 @@ from sklearn.metrics import (
 )
 
 from src import config
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
 
-MODEL_NAMES = ["logit", "lasso", "xgb", "lgbm", "rf"]
+MODEL_NAMES = ["logit", "lasso", "hazard_cloglog", "hazard_logit",
+               "mundlak", "cox", "xgb", "lgbm", "rf", "gpboost"]
 
 
 # ---------- metrics ----------
@@ -126,6 +128,89 @@ def predict_lgbm(model_path: Path, features_path: Path,
     booster = lgb.Booster(model_file=str(model_path))
     return booster.predict(X_test_full[feature_cols].to_numpy())
 
+def predict_hazard(bundle: dict, test_df: pd.DataFrame) -> np.ndarray:
+    """Hazard model needs age/size splines + year dummies rebuilt on test."""
+    import statsmodels.api as sm
+    result = bundle["result"]
+    feature_cols = bundle["feature_cols"]
+    scaler = bundle["scaler"]
+    median = bundle["median"]
+
+    X_base = test_df[feature_cols].copy()
+
+    # Age splines
+    age_col = "age"
+    age_arr = test_df[age_col].to_numpy().astype(float)
+    bad = ~np.isfinite(age_arr)
+    age_arr[bad] = bundle["age_median"]
+    age_s = bundle["age_spline"].transform(age_arr.reshape(-1, 1))
+    age_names = [f"age_spline_{i}" for i in range(age_s.shape[1])]
+
+    # Size splines
+    size_col = "num_employees"
+    size_arr = test_df[size_col].to_numpy().astype(float)
+    bad = ~np.isfinite(size_arr)
+    size_arr[bad] = bundle["size_median"]
+    size_s = bundle["size_spline"].transform(size_arr.reshape(-1, 1))
+    size_names = [f"size_spline_{i}" for i in range(size_s.shape[1])]
+
+    # Year dummies (unseen test years get all zeros)
+    yr_cols = [f"yr_{yr}" for yr in bundle["dummy_years"]]
+    yr_df = pd.DataFrame(0, index=X_base.index, columns=yr_cols, dtype="int8")
+    for yr in bundle["dummy_years"]:
+        mask = test_df["year"] == yr
+        if mask.any():
+            yr_df.loc[mask, f"yr_{yr}"] = 1
+
+    X = pd.concat([
+        X_base,
+        pd.DataFrame(age_s, index=X_base.index, columns=age_names),
+        pd.DataFrame(size_s, index=X_base.index, columns=size_names),
+        yr_df,
+    ], axis=1)
+
+    X = X.fillna(median).replace([np.inf, -np.inf], np.nan).fillna(median)
+    X_scaled = pd.DataFrame(scaler.transform(X), index=X.index, columns=X.columns)
+    X_const = sm.add_constant(X_scaled)
+    return result.predict(X_const).to_numpy()
+
+
+def predict_mundlak(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
+    """Mundlak model uses base features + bank-level means."""
+    all_cols = bundle["all_feat_cols"]
+    # Base features exist in X_test_full; bank means were added to df
+    # during training. For test banks not in training, means default to
+    # global average (already handled in 05b). Re-derive here.
+    X = X_test_full.reindex(columns=all_cols, fill_value=0)
+    X = X.replace([np.inf, -np.inf], np.nan).fillna(bundle["median"])
+    X_scaled = bundle["scaler"].transform(X)
+    return bundle["model"].predict_proba(X_scaled)[:, 1]
+
+
+def predict_cox(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
+    """Cox model: compute log-partial-hazard, sigmoid to [0,1]."""
+    feature_cols = bundle["feature_cols"]
+    X = X_test_full[feature_cols].replace([np.inf, -np.inf], np.nan)
+    X = X.fillna(bundle["median"])
+    X_scaled = bundle["scaler"].transform(X)
+    log_ph = X_scaled @ bundle["model"].params_.to_numpy()
+    return 1 / (1 + np.exp(-log_ph))
+
+
+def predict_gpboost(model_path, features_path,
+                    X_test_full: pd.DataFrame,
+                    test_df: pd.DataFrame) -> np.ndarray:
+    import gpboost as gpb
+    feature_cols = json.loads(features_path.read_text())
+    bst = gpb.Booster(model_file=str(model_path))
+    group_test = test_df["id_rssd"].to_numpy()
+    gp_model = gpb.GPModel(group_data=group_test, likelihood="bernoulli_logit")
+    pred = bst.predict(data=X_test_full[feature_cols].to_numpy(),
+                       gp_model=gp_model, pred_latent=False)
+    if isinstance(pred, dict):
+        return pred["response_mean"]
+    return pred
+
 
 # ---------- main ----------
 
@@ -180,6 +265,15 @@ def main() -> None:
                 elif model_name == "lasso":
                     bundle = joblib.load(config.MODELS_DIR / f"lasso_{label}.joblib")
                     y_prob = predict_lasso(bundle, X_test_full)
+                elif model_name in ("hazard_cloglog", "hazard_logit"):
+                    bundle = joblib.load(config.MODELS_DIR / f"{model_name}_{label}.joblib")
+                    y_prob = predict_hazard(bundle, test)
+                elif model_name == "mundlak":
+                    bundle = joblib.load(config.MODELS_DIR / f"mundlak_{label}.joblib")
+                    y_prob = predict_mundlak(bundle, X_test_full)
+                elif model_name == "cox":
+                    bundle = joblib.load(config.MODELS_DIR / f"cox_{label}.joblib")
+                    y_prob = predict_cox(bundle, X_test_full)
                 elif model_name == "rf":
                     bundle = joblib.load(config.MODELS_DIR / f"rf_{label}.joblib")
                     y_prob = predict_rf(bundle, X_test_full)
@@ -195,8 +289,15 @@ def main() -> None:
                         config.MODELS_DIR / f"lgbm_{label}.features.json",
                         X_test_full,
                     )
+                elif model_name == "gpboost":
+                    y_prob = predict_gpboost(
+                        config.MODELS_DIR / f"gpboost_{label}.json",
+                        config.MODELS_DIR / f"gpboost_{label}.features.json",
+                        X_test_full, test,
+                    )
                 else:
                     continue
+
             except FileNotFoundError as e:
                 print(f"  skip {model_name}: missing artifact ({e.filename})")
                 continue

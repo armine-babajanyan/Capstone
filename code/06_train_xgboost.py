@@ -37,33 +37,13 @@ from sklearn.metrics import (
 
 from src import config
 from src.splits import iter_cv_folds
+from src.metrics import val_metrics
 
 
 N_TRIALS = int(os.environ.get("N_TRIALS", 100))
 EARLY_STOPPING_ROUNDS = 50
 MAX_N_ESTIMATORS = 2000
 
-
-# ---------- metrics ----------
-
-def val_metrics(y_true, y_prob, threshold: float = 0.5) -> dict:
-    y_pred = (y_prob >= threshold).astype(int)
-    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
-    sens = tp / (tp + fn) if (tp + fn) else np.nan
-    spec = tn / (tn + fp) if (tn + fp) else np.nan
-    return {
-        "pr_auc": average_precision_score(y_true, y_prob),
-        "roc_auc": roc_auc_score(y_true, y_prob),
-        "brier": brier_score_loss(y_true, y_prob),
-        "accuracy@0.5": accuracy_score(y_true, y_pred),
-        "precision@0.5": precision_score(y_true, y_pred, zero_division=0),
-        "recall@0.5": recall_score(y_true, y_pred, zero_division=0),
-        "f1@0.5": f1_score(y_true, y_pred, zero_division=0),
-        "sensitivity@0.5": sens,
-        "specificity@0.5": spec,
-        "n_pos": int(y_true.sum()),
-        "n_total": int(len(y_true)),
-    }
 
 
 # ---------- CV fold translation to positional indices ----------

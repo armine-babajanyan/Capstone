@@ -30,19 +30,32 @@ from sklearn.metrics import (
 from src import config
 
 
-MODEL_NAMES = ["logit", "lasso", "xgb", "lgbm", "rf"]
+MODEL_NAMES = ["logit", "lasso", "hazard_cloglog", "hazard_logit",
+               "mundlak", "cox", "xgb", "lgbm", "rf", "gpboost", "gee_exchangeable", "gee_independence"]
 SOURCE_CSVS = {
     "val_predictions_baselines.csv": ["logit", "lasso"],
+    "val_predictions_hazard.csv": ["hazard_cloglog", "hazard_logit"],
+    "val_predictions_mundlak.csv": ["mundlak"],
+    "val_predictions_cox.csv": ["cox"],
     "val_predictions_xgboost.csv": ["xgb"],
     "val_predictions_lightgbm.csv": ["lgbm"],
     "val_predictions_rf.csv": ["rf"],
+    "val_predictions_gpboost.csv": ["gpboost"],
+    "val_predictions_gee.csv": ["gee_exchangeable", "gee_independence"],
 }
 COLORS = {
     "logit": "#7f7f7f",
     "lasso": "#bcbd22",
+    "hazard_cloglog": "#9467bd",
+    "hazard_logit": "#8c564b",
+    "mundlak": "#e377c2",
+    "cox": "#17becf",
     "xgb":   "#1f77b4",
     "lgbm":  "#2ca02c",
     "rf":    "#d62728",
+    "gpboost": "#ff7f0e",
+    "gee_exchangeable": "#ff9896",
+    "gee_independence": "#aec7e8",
 }
 
 

@@ -22,7 +22,7 @@ TEST_YEARS = (2019, 2023)
 # Columns used to *construct* the label. Must never appear as features.
 LABEL_COMPONENT_COLS = [
     "notice_flag", "occ_old_flag", "occ_new_flag",
-    "fail_flag", "loss_flag", "critically_undercapitalized_flag",
+    "fail_flag", "critically_undercapitalized_flag"
     ]
 
 RANDOM_SEED = 42
