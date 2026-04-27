@@ -1,0 +1,15 @@
+{
+  "crisis": {
+    "params": {
+      "max_depth": 5,
+      "learning_rate": 0.17254716573280354,
+      "min_child_weight": 148,
+      "subsample": 0.8394633936788146,
+      "colsample_bytree": 0.5780093202212182,
+      "reg_lambda": 0.004207053950287938,
+      "scale_pos_weight": 23.061919057603717
+    },
+    "best_iter": 120,
+    "cv_pr_auc": 0.5525010257805713
+  }
+}

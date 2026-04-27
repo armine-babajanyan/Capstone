@@ -43,6 +43,7 @@ from sklearn.metrics import (
 
 from src import config
 from src.metrics import val_metrics
+from src.preprocessing import log_transform_dollars, make_recency_weights
 
 
 # ---------- feature engineering ----------
@@ -131,7 +132,7 @@ def main() -> None:
     all_feat_cols = feature_cols + age_col_names + size_col_names + yr_cols
 
     def build_X(mask, age_arr, size_arr):
-        X_base = df.loc[mask, feature_cols].copy()
+        X_base = log_transform_dollars(df.loc[mask, feature_cols].copy())
         X_age = pd.DataFrame(age_arr, index=X_base.index, columns=age_col_names)
         X_size = pd.DataFrame(size_arr, index=X_base.index, columns=size_col_names)
         X_yr = df.loc[mask, yr_cols]
@@ -189,7 +190,8 @@ def main() -> None:
                 penalty=None, solver="lbfgs", max_iter=2000,
                 class_weight="balanced", random_state=config.RANDOM_SEED,
             )
-            model_obj.fit(X_train_s, y_train)
+            sw = make_recency_weights(df.loc[train_mask, "year"])
+            model_obj.fit(X_train_s, y_train, sample_weight=sw)
             p_val = model_obj.predict_proba(X_val_s)[:, 1]
 
             model_name = f"hazard_{link_name}"

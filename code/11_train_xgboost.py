@@ -38,6 +38,7 @@ from sklearn.metrics import (
 from src import config
 from src.splits import iter_cv_folds
 from src.metrics import val_metrics
+from src.preprocessing import log_transform_dollars
 
 
 N_TRIALS = int(os.environ.get("N_TRIALS", 100))
@@ -120,8 +121,8 @@ def main() -> None:
                     if X_probe[c].notna().sum() > 0
                     and X_probe[c].nunique(dropna=True) > 1]
 
-    X_train_full = df.loc[train_mask, feature_cols].reset_index(drop=True)
-    X_val = df.loc[val_mask, feature_cols].reset_index(drop=True)
+    X_train_full = log_transform_dollars(df.loc[train_mask, feature_cols].reset_index(drop=True))
+    X_val = log_transform_dollars(df.loc[val_mask, feature_cols].reset_index(drop=True))
 
     # Replace inf/-inf with NaN (XGBoost handles NaN natively but crashes on inf)
     X_train_full.replace([np.inf, -np.inf], np.nan, inplace=True)

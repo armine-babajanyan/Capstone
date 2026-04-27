@@ -1,20 +1,18 @@
-"""Random Forest training with Optuna temporal-CV tuning.
+"""LightGBM training with Optuna temporal-CV tuning.
 
-Same structure as 06_train_xgboost.py and 07_train_lightgbm.py. RF has no
-early stopping, so n_estimators is a tuned hyperparameter. sklearn's
-RandomForestClassifier does not handle NaN natively, so features are
-median-imputed using training-set medians only.
+Same structure as 06_train_xgboost.py, with LightGBM's idiomatic
+hyperparameters (num_leaves instead of max_depth, min_child_samples instead
+of min_child_weight) and LightGBM's native text format for model storage.
 
-Override trial budget with the N_TRIALS env var (default 100). RF Optuna
-trials are slow because each trial fits the full forest per fold; consider
-N_TRIALS=30 for a first pass.
+Override trial budget with the N_TRIALS env var (default 100).
 
 Writes:
-    models/rf_<label>.joblib           (model + imputer + feature list)
-    results/metrics/rf_val_metrics.csv
-    results/metrics/rf_best_params.json
-    results/metrics/val_predictions_rf.csv
-    results/logs/optuna_rf.db
+    models/lgbm_<label>.txt
+    models/lgbm_<label>.features.json
+    results/metrics/lightgbm_val_metrics.csv
+    results/metrics/lightgbm_best_params.json
+    results/metrics/val_predictions_lightgbm.csv
+    results/logs/optuna_lgbm.db
 """
 import json
 import os
@@ -24,9 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np
 import pandas as pd
-import joblib
 import optuna
-from sklearn.ensemble import RandomForestClassifier
+import lightgbm as lgb
 from sklearn.metrics import (
     average_precision_score, roc_auc_score, brier_score_loss, confusion_matrix,
     precision_score, recall_score, accuracy_score, f1_score,
@@ -35,15 +32,15 @@ from sklearn.metrics import (
 from src import config
 from src.splits import iter_cv_folds
 from src.metrics import val_metrics
-
+from src.preprocessing import log_transform_dollars
 
 
 N_TRIALS = int(os.environ.get("N_TRIALS", 100))
+EARLY_STOPPING_ROUNDS = 50
+MAX_N_ESTIMATORS = 2000
 
 
-
-
-# ---------- CV fold translation ----------
+# ---------- CV fold translation to positional indices ----------
 
 def positional_cv_folds(df_full: pd.DataFrame, train_mask: pd.Series):
     pos = pd.Series(np.arange(train_mask.sum()), index=df_full.index[train_mask])
@@ -55,31 +52,48 @@ def positional_cv_folds(df_full: pd.DataFrame, train_mask: pd.Series):
 
 # ---------- Optuna objective ----------
 
-def make_objective(X_train: pd.DataFrame, y_train: np.ndarray, cv_folds):
+def make_objective(X_train: pd.DataFrame, y_train: np.ndarray,
+                   cv_folds, scale_pos_weight_base: float):
     def objective(trial: optuna.Trial) -> float:
         params = dict(
-            n_estimators=trial.suggest_int("n_estimators", 200, 800, step=100),
-            max_depth=trial.suggest_int("max_depth", 5, 25),
-            min_samples_split=trial.suggest_int("min_samples_split", 2, 50),
-            min_samples_leaf=trial.suggest_int("min_samples_leaf", 1, 50),
-            max_features=trial.suggest_categorical(
-                "max_features", ["sqrt", "log2", 0.3, 0.5]
+            objective="binary",
+            metric="average_precision",
+            boosting_type="gbdt",
+            n_estimators=MAX_N_ESTIMATORS,
+            num_leaves=trial.suggest_int("num_leaves", 15, 255, log=True),
+            learning_rate=trial.suggest_float("learning_rate", 1e-2, 2e-1, log=True),
+            min_child_samples=trial.suggest_int("min_child_samples", 5, 200),
+            subsample=trial.suggest_float("subsample", 0.6, 1.0),
+            subsample_freq=1,            # required for subsample to take effect
+            colsample_bytree=trial.suggest_float("colsample_bytree", 0.5, 1.0),
+            reg_lambda=trial.suggest_float("reg_lambda", 1e-3, 10.0, log=True),
+            scale_pos_weight=trial.suggest_float(
+                "scale_pos_weight",
+                scale_pos_weight_base * 0.5,
+                scale_pos_weight_base * 1.5,
             ),
-            class_weight=trial.suggest_categorical(
-                "class_weight", ["balanced", "balanced_subsample"]
-            ),
-            bootstrap=True,
             random_state=config.RANDOM_SEED,
+            verbosity=-1,
             n_jobs=-1,
         )
-        fold_scores = []
+        fold_scores, fold_best_iters = [], []
         for tr_pos, va_pos in cv_folds:
             Xtr, Xva = X_train.iloc[tr_pos], X_train.iloc[va_pos]
             ytr, yva = y_train[tr_pos], y_train[va_pos]
-            model = RandomForestClassifier(**params)
-            model.fit(Xtr, ytr)
+            model = lgb.LGBMClassifier(**params)
+            model.fit(
+                Xtr, ytr,
+                eval_set=[(Xva, yva)],
+                eval_metric="average_precision",
+                callbacks=[
+                    lgb.early_stopping(EARLY_STOPPING_ROUNDS, verbose=False),
+                    lgb.log_evaluation(0),
+                ],
+            )
             p = model.predict_proba(Xva)[:, 1]
             fold_scores.append(average_precision_score(yva, p))
+            fold_best_iters.append(int(model.best_iteration_))
+        trial.set_user_attr("best_iter_mean", int(np.mean(fold_best_iters)))
         return float(np.mean(fold_scores))
     return objective
 
@@ -105,17 +119,8 @@ def main() -> None:
                     if X_probe[c].notna().sum() > 0
                     and X_probe[c].nunique(dropna=True) > 1]
 
-    X_train_raw = df.loc[train_mask, feature_cols].reset_index(drop=True)
-    X_val_raw = df.loc[val_mask, feature_cols].reset_index(drop=True)
-
-    # RF doesn't handle NaN or Inf; convert Inf to NaN, then median-impute
-    # using training-set medians only
-    X_train_raw = X_train_raw.replace([np.inf, -np.inf], np.nan)
-    X_val_raw = X_val_raw.replace([np.inf, -np.inf], np.nan)
-    median = X_train_raw.median()
-    X_train_full = X_train_raw.fillna(median)
-    X_val = X_val_raw.fillna(median)
-
+    X_train_full = log_transform_dollars(df.loc[train_mask, feature_cols].reset_index(drop=True))
+    X_val = log_transform_dollars(df.loc[val_mask, feature_cols].reset_index(drop=True))
     print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}   "
           f"features: {len(feature_cols)}")
 
@@ -127,7 +132,7 @@ def main() -> None:
     logs_dir = config.RESULTS_DIR / "logs"
     metrics_dir.mkdir(parents=True, exist_ok=True)
     logs_dir.mkdir(parents=True, exist_ok=True)
-    storage = f"sqlite:///{(logs_dir / 'optuna_rf.db').as_posix()}"
+    storage = f"sqlite:///{(logs_dir / 'optuna_lgbm.db').as_posix()}"
 
     all_metrics = []
     all_best_params: dict = {}
@@ -137,11 +142,15 @@ def main() -> None:
         print(f"\n=== {label} ===")
         y_train = df.loc[train_mask, label].astype(int).to_numpy()
         y_val = df.loc[val_mask, label].astype(int).to_numpy()
-        print(f"  train pos rate: {y_train.mean():.4f}")
+        n_pos = int((y_train == 1).sum())
+        n_neg = int((y_train == 0).sum())
+        spw = n_neg / max(n_pos, 1)
+        print(f"  train pos rate: {y_train.mean():.4f}   "
+              f"base scale_pos_weight = {spw:.2f}")
 
         study = optuna.create_study(
             direction="maximize",
-            study_name=f"rf_{label}",
+            study_name=f"lgbm_{label}",
             storage=storage,
             load_if_exists=True,
             sampler=optuna.samplers.TPESampler(seed=config.RANDOM_SEED),
@@ -150,44 +159,53 @@ def main() -> None:
         to_run = max(N_TRIALS - existing, 0)
         print(f"  existing trials: {existing}   running: {to_run}")
         if to_run > 0:
-            objective = make_objective(X_train_full, y_train, cv_folds)
+            objective = make_objective(X_train_full, y_train, cv_folds, spw)
             study.optimize(objective, n_trials=to_run, show_progress_bar=False)
 
         best_params = dict(study.best_params)
-        print(f"  best CV PR-AUC: {study.best_value:.4f}")
+        best_iter = int(study.best_trial.user_attrs.get("best_iter_mean", 200))
+        print(f"  best CV PR-AUC: {study.best_value:.4f}   best_iter: {best_iter}")
 
-        model = RandomForestClassifier(
-            bootstrap=True,
+        refit_params = dict(
+            objective="binary",
+            metric="average_precision",
+            boosting_type="gbdt",
+            n_estimators=best_iter,
+            subsample_freq=1,
             random_state=config.RANDOM_SEED,
+            verbosity=-1,
             n_jobs=-1,
             **best_params,
         )
+        model = lgb.LGBMClassifier(**refit_params)
         model.fit(X_train_full, y_train)
 
         p_val = model.predict_proba(X_val)[:, 1]
         m = val_metrics(y_val, p_val)
-        m.update(model="rf", label=label, cv_pr_auc=float(study.best_value))
+        m.update(model="lightgbm", label=label, best_iter=best_iter,
+                 cv_pr_auc=float(study.best_value))
         all_metrics.append(m)
         all_best_params[label] = {
             "params": best_params,
+            "best_iter": best_iter,
             "cv_pr_auc": float(study.best_value),
         }
 
-        model_path = config.MODELS_DIR / f"rf_{label}.joblib"
-        joblib.dump(
-            {"model": model, "features": feature_cols, "median": median},
-            model_path,
+        model_path = config.MODELS_DIR / f"lgbm_{label}.txt"
+        model.booster_.save_model(model_path)
+        (config.MODELS_DIR / f"lgbm_{label}.features.json").write_text(
+            json.dumps(feature_cols)
         )
-        val_preds[f"rf_{label}"] = p_val
+        val_preds[f"lgbm_{label}"] = p_val
         print(f"  saved {model_path}")
 
     pd.DataFrame(all_metrics).to_csv(
-        metrics_dir / "rf_val_metrics.csv", index=False
+        metrics_dir / "lightgbm_val_metrics.csv", index=False
     )
-    (metrics_dir / "rf_best_params.json").write_text(
+    (metrics_dir / "lightgbm_best_params.json").write_text(
         json.dumps(all_best_params, indent=2)
     )
-    val_preds.to_csv(metrics_dir / "val_predictions_rf.csv", index=False)
+    val_preds.to_csv(metrics_dir / "val_predictions_lightgbm.csv", index=False)
 
     print("\nValidation metrics:")
     print(pd.DataFrame(all_metrics).to_string(index=False))

@@ -37,6 +37,7 @@ from sklearn.metrics import (
 
 from src import config
 from src.metrics import val_metrics
+from src.preprocessing import log_transform_dollars, make_recency_weights
 
 
 # ---------- Mundlak feature engineering ----------
@@ -98,8 +99,8 @@ def main() -> None:
     all_feat_cols = feature_cols + mean_cols
     print(f"  + {len(mean_cols)} Mundlak means = {len(all_feat_cols)} total features")
 
-    X_train_raw = df.loc[train_mask, all_feat_cols]
-    X_val_raw = df.loc[val_mask, all_feat_cols]
+    X_train_raw = log_transform_dollars(df.loc[train_mask, all_feat_cols])
+    X_val_raw = log_transform_dollars(df.loc[val_mask, all_feat_cols])
 
     # Impute + standardize
     X_train_raw = X_train_raw.replace([np.inf, -np.inf], np.nan)
@@ -140,7 +141,8 @@ def main() -> None:
             penalty=None, solver="lbfgs", max_iter=2000,
             class_weight="balanced", random_state=config.RANDOM_SEED,
         )
-        model.fit(X_train_s, y_train)
+        sw = make_recency_weights(df.loc[train_mask, "year"])
+        model.fit(X_train_s, y_train, sample_weight=sw)
 
         p_val = model.predict_proba(X_val_s)[:, 1]
         m = val_metrics(y_val, p_val)

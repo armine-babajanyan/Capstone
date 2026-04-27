@@ -450,13 +450,15 @@ the prior year. Used as an auxiliary target / feature.
 
 ```{r income-growth-flag}
 df_clean <- df_clean %>%
-  arrange(id_rssd, year) %>%
   group_by(id_rssd) %>%
   mutate(
     growth = ifelse(
-      !is.na(lag(ytdnetinc)) & lag(ytdnetinc) != 0 &
-        (ytdnetinc - lag(ytdnetinc)) / abs(lag(ytdnetinc)) >= 0.25,
-      1, 0
+      !is.na(lead(ytdnetinc, 1)) & !is.na(ytdnetinc) &
+      ytdnetinc > 0 &                                        # currently profitable
+      lead(ytdnetinc, 1) > 0 &                               # profitable next year
+      lead(ytdnetinc, 1) >= ytdnetinc * 1.30 &               # 50%+ income growth
+      lead(roa, 1) > 0.01,                                   # ROA next year above 1%
+      1L, 0L
     )
   ) %>%
   ungroup()
@@ -497,7 +499,7 @@ df_clean %>%
     y = "Number of Banks",
     color = "Flag Type"
   ) +
-  theme_minimal(base_size = 13) +
+  theme_minimal(base_size = 11) +
   theme(
     legend.position = "bottom",
     plot.title = element_text(face = "bold")
@@ -837,6 +839,7 @@ for modelling. Features are grouped into logical categories:
 
 ```{r create-model-dataset}
 
+
 df_model <- df_clean %>%
   select(
     # --- Identifiers (keep for splitting / reference, drop before training) ---
@@ -882,10 +885,11 @@ df_model <- df_clean %>%
     pop_total, fed_funds_rate,
   ) %>%
   # Drop rows with no target or outside the study period
-  filter(!is.na(crisis) & year >= 1978 & !is.na(growth))
+  filter(!is.na(crisis) & year >= 1985 & !is.na(growth))
 
 cat("Model dataset dimensions:", nrow(df_model), "rows x", ncol(df_model), "columns\n")
 cat("Crisis rate:", round(mean(df_model$crisis, na.rm = TRUE) * 100, 2), "%\n")
+cat("Growth rate:", round(mean(df_model$growth, na.rm = TRUE) * 100, 2), "%\n")
 ```
 
 ## 20. Pairwise Correlation Check

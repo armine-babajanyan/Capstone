@@ -38,6 +38,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src import config
 from src.metrics import val_metrics
+from src.preprocessing import log_transform_dollars
 
 
 # ---------- main ----------
@@ -62,8 +63,7 @@ def main() -> None:
                     if X_probe[c].notna().sum() > 0
                     and X_probe[c].nunique(dropna=True) > 1]
 
-    # Preprocessing: impute + clip inf + standardize (training stats only)
-    X_raw = df[feature_cols].replace([np.inf, -np.inf], np.nan)
+    X_raw = log_transform_dollars(df[feature_cols].replace([np.inf, -np.inf], np.nan))
     median = X_raw.loc[train_mask].median()
     X_imp = X_raw.fillna(median)
 

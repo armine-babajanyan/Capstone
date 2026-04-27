@@ -34,6 +34,7 @@ from sklearn.metrics import (
 )
 
 from src import config
+from src.preprocessing import log_transform_dollars
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
 
@@ -136,7 +137,7 @@ def predict_hazard(bundle: dict, test_df: pd.DataFrame) -> np.ndarray:
     scaler = bundle["scaler"]
     median = bundle["median"]
 
-    X_base = test_df[feature_cols].copy()
+    X_base = log_transform_dollars(test_df[feature_cols].copy())
 
     # Age splines
     age_col = "age"
@@ -241,7 +242,7 @@ def main() -> None:
                    + ["split", "cv_fold"])
     feat_pool = [c for c in test.columns
                  if c not in excluded and pd.api.types.is_numeric_dtype(test[c])]
-    X_test_full = test[feat_pool]
+    X_test_full = log_transform_dollars(test[feat_pool])
 
     rows = []
     preds_out = test[config.ID_COLS + config.LABELS].copy()

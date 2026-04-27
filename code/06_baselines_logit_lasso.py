@@ -35,6 +35,7 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 from src import config
 from src.metrics import val_metrics
 from src.splits import iter_cv_folds
+from src.preprocessing import log_transform_dollars, make_recency_weights
 
 
 # ---------- preprocessing ----------
@@ -130,6 +131,10 @@ def main() -> None:
     X_val_raw = df.loc[val_mask, feature_cols]
     print(f"  features after degeneracy filter: {len(feature_cols)}")
 
+    # Log-transform dollar-amount features (compresses 25,000× skew)
+    X_train_raw = log_transform_dollars(X_train_raw)
+    X_val_raw = log_transform_dollars(X_val_raw)
+
     # Preprocessing statistics on TRAIN only
     median = X_train_raw.median()
     lo, hi = compute_winsor_bounds(X_train_raw.fillna(median))
@@ -145,6 +150,9 @@ def main() -> None:
                              index=X_train_p.index, columns=feature_cols)
     X_val_s = pd.DataFrame(scaler.transform(X_val_p),
                            index=X_val_p.index, columns=feature_cols)
+
+    # Recency weights: 2× weight for post-2000 observations
+    sample_weight = make_recency_weights(df.loc[train_mask, "year"])
 
     cv_folds = build_cv_indexer(df, train_mask)
     print(f"  temporal CV folds: {len(cv_folds)}")
@@ -178,7 +186,7 @@ def main() -> None:
         logit = LogisticRegression(
             penalty=None, solver="lbfgs", max_iter=2000,
             class_weight="balanced", random_state=config.RANDOM_SEED,
-        ).fit(X_train_s[vif_cols], y_train)
+        ).fit(X_train_s[vif_cols], y_train, sample_weight=sample_weight)
 
         p_val = logit.predict_proba(X_val_s[vif_cols])[:, 1]
         m = val_metrics(y_val, p_val)
@@ -196,15 +204,14 @@ def main() -> None:
         # ---- LASSO with temporal-CV C selection ----
         print("  LASSO (L1) with temporal CV (scoring=PR-AUC)...")
         lasso = LogisticRegressionCV(
-            Cs=np.logspace(-3, 2, 20),
-            penalty="l1", solver="saga",
+            Cs=np.logspace(-3, 2, 12),
+            penalty="l1", solver="liblinear",
             scoring="average_precision",
             cv=cv_folds,
             class_weight="balanced",
-            max_iter=5000,
+            max_iter=10000,
             random_state=config.RANDOM_SEED,
-            n_jobs=-1,
-        ).fit(X_train_s, y_train)
+        ).fit(X_train_s, y_train, sample_weight=sample_weight)
         selected_C = float(lasso.C_[0])
         coefs = lasso.coef_.ravel()
         nonzero = int((coefs != 0).sum())
