@@ -9,10 +9,10 @@ Ng-Roychowdhury 2014, DeYoung-Torna 2013, Betz et al. 2014):
   2. Size control — `num_employees` enters as a spline alongside age,
      capturing the well-documented size effect in bank failure.
   3. Calendar-time controls — year fixed effects or a smooth trend,
-     capturing macro conditions not already in your feature set.
+     capturing macro conditions not already in the feature set.
 
 Banks exit the risk set after the event (they contribute observations
-only up to and including their event year). In your data this is
+only up to and including their event year). In the data this is
 already handled: crisis=1 marks the event year, and the bank has no
 further rows.
 

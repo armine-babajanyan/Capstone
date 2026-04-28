@@ -1,10 +1,10 @@
----
+
 title: "Data Preparation"
 output:
   pdf_document:
     latex_engine: xelatex
 date: "2026-03-17"
----
+
 
 <!--
 ================================================================================
@@ -66,7 +66,7 @@ df_clean <- readRDS("../data/processed_data/df_clean.rds")
 ```
 
 
----
+
 
 # Part A: Target Variable Construction — Crisis Flags
 
@@ -158,7 +158,7 @@ df_clean %>%
   ) +
   theme_minimal()
 ```
----
+
 
 ## 4. OCC Enforcement Actions — Historical ("Old")
 
@@ -167,7 +167,6 @@ orders. These target thrift institutions and use the Docket Number as the
 join key (`id_thrift`).
 
 ```{r load-occ-old}
-
 occ_old <- read_excel("../data/raw_data/occ_old.xlsx")
 occ_old <- occ_old %>%
   rename(id_thrift = `Docket Number`)
@@ -221,7 +220,6 @@ df_clean <- df_clean %>%
 sum(df_clean$occ_old_flag == 1, na.rm = TRUE)
 ```
 
----
 
 ## 5. OCC Enforcement Actions — Recent ("New")
 
@@ -272,7 +270,7 @@ df_clean <- df_clean %>%
 sum(df_clean$occ_new_flag == 1, na.rm = TRUE)
 ```
 
----
+
 
 ## 6. FDIC Bank Failures
 
@@ -337,7 +335,7 @@ df_clean %>%
   theme_minimal()
 ```
 
----
+
 
 ## 7. Internal Balance-Sheet Targets
 
@@ -397,7 +395,7 @@ sum(df_clean$critically_undercapitalized_flag == 1, na.rm = TRUE)
 #   ) +
 #   theme_minimal()
 # ```
----
+
 
 ## 8. Clean Up and Composite Crisis Target
 
@@ -443,28 +441,9 @@ df_clean <- df_clean %>%
   )
 ```
 
-### 8.3 Income Growth Flag
 
-Binary indicator for whether net income grew by at least 25% relative to
-the prior year. Used as an auxiliary target / feature.
 
-```{r income-growth-flag}
-df_clean <- df_clean %>%
-  group_by(id_rssd) %>%
-  mutate(
-    growth = ifelse(
-      !is.na(lead(ytdnetinc, 1)) & !is.na(ytdnetinc) &
-      ytdnetinc > 0 &                                        # currently profitable
-      lead(ytdnetinc, 1) > 0 &                               # profitable next year
-      lead(ytdnetinc, 1) >= ytdnetinc * 1.30 &               # 50%+ income growth
-      lead(roa, 1) > 0.01,                                   # ROA next year above 1%
-      1L, 0L
-    )
-  ) %>%
-  ungroup()
-```
 
----
 
 ## 9. Diagnostic Visualisations — Target Distribution
 
@@ -476,36 +455,47 @@ sum(df_clean$crisis == 1, na.rm = TRUE)
 ### 9.1 Decomposition by Flag Component
 
 ```{r flag-breakdown}
-# Show how each individual flag contributes to the composite crisis label
-df_clean %>%
+p <- df_clean %>%
   group_by(year) %>%
   summarise(
     `Regulatory Notice`       = sum(notice_flag == 1, na.rm = TRUE),
     `OCC (Old)`               = sum(occ_old_flag == 1, na.rm = TRUE),
     `OCC (New)`               = sum(occ_new_flag == 1, na.rm = TRUE),
     `Bank Failure`            = sum(fail_flag == 1, na.rm = TRUE),
-    # `Net Loss`                = sum(loss_flag == 1, na.rm = TRUE),
     `Critically Undercapitalized` = sum(critically_undercapitalized_flag == 1, na.rm = TRUE)
   ) %>%
+  mutate(year = year - 1) %>%   # shift crisis timing back one year
   pivot_longer(-year, names_to = "Flag", values_to = "Count") %>%
   ggplot(aes(x = year, y = Count, color = Flag)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
+  scale_color_brewer(palette = "Set1") +
   scale_x_continuous(breaks = scales::pretty_breaks(n = 10)) +
   scale_y_continuous(labels = scales::comma) +
   labs(
-    title = "Crisis Component Flags Over Time",
     x = "Year",
     y = "Number of Banks",
     color = "Flag Type"
   ) +
-  theme_minimal(base_size = 11) +
+  theme_minimal(base_size = 10) +
   theme(
+    panel.grid = element_blank(),
     legend.position = "bottom",
     plot.title = element_text(face = "bold")
   )
+
+ggsave(
+  filename = "../paper/figures/flag_breakdown.png",
+  plot = p,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
 ```
 
+```{r plot-p}
+p
+```
 ### 9.2 Composite Crisis Count Over Time
 
 ```{r plot-crisis-count}
@@ -563,11 +553,11 @@ availability and regulatory regime relevance.
 
 ```{r filter-post-1978}
 df_clean <- df_clean %>%
-  filter(year >= 1985)
+  filter(year >= 1980)
 ```
 
 
----
+
 
 # Part B: Macroeconomic Control Variables
 
@@ -649,7 +639,7 @@ df_clean <- df_clean %>%
 summary(rates_clean)
 ```
 
----
+
 
 # Part C: Feature Engineering
 
@@ -685,6 +675,21 @@ df_clean <- df_clean %>%
   )
 ```
 
+```{r income-growth-flag}
+df_clean <- df_clean %>%
+  group_by(id_rssd) %>%
+  mutate(
+    growth = ifelse(
+      !is.na(lead(ytdnetinc, 1)) & !is.na(ytdnetinc) &
+      ytdnetinc > 0 &                                        # currently profitable
+      lead(ytdnetinc, 1) > 0 &                               # profitable next year
+      lead(ytdnetinc, 1) >= ytdnetinc * 1.30 &               # 50%+ income growth
+      lead(roa, 1) > 0.01,                                   # ROA next year above 1%
+      1L, 0L
+    )
+  ) %>%
+  ungroup()
+```
 ## 13. Rolling 3-Year Statistics
 
 Compute the standard deviation of key variables over a 3-year window
@@ -696,37 +701,37 @@ df_clean <- df_clean %>%
   arrange(id_rssd, year) %>%
   group_by(id_rssd) %>%
   mutate(
-    # --- Equity ---
+    #  Equity 
     equity_sd_3y   = pmap_dbl(
       list(equity, lag(equity, 1), lag(equity, 2)),
       ~ sd(c(..1, ..2, ..3), na.rm = FALSE)
     ),
 
-    # --- Assets ---
+    #  Assets 
     assets_sd_3y   = pmap_dbl(
       list(assets, lag(assets, 1), lag(assets, 2)),
       ~ sd(c(..1, ..2, ..3), na.rm = FALSE)
     ),
 
-    # --- Total Loans ---
+    #  Total Loans 
     loans_sd_3y   = pmap_dbl(
       list(ln_tot_gross, lag(ln_tot_gross, 1), lag(ln_tot_gross, 2)),
       ~ sd(c(..1, ..2, ..3), na.rm = FALSE)
     ),
 
-    # --- Deposits ---
+    #  Deposits 
     deposits_sd_3y   = pmap_dbl(
       list(deposits, lag(deposits, 1), lag(deposits, 2)),
       ~ sd(c(..1, ..2, ..3), na.rm = FALSE)
     ),
 
-    # --- Net Income (earnings volatility proxy) ---
+    #  Net Income (earnings volatility proxy) 
     netinc_sd_3y   = pmap_dbl(
       list(ytdnetinc, lag(ytdnetinc, 1), lag(ytdnetinc, 2)),
       ~ sd(c(..1, ..2, ..3), na.rm = FALSE)
     ),
 
-    # --- ROA (return on assets) ---
+    #  ROA (return on assets) 
     roa_sd_3y   = pmap_dbl(
       list(roa, lag(roa, 1), lag(roa, 2)),
       ~ sd(c(..1, ..2, ..3), na.rm = FALSE)
@@ -806,17 +811,40 @@ non-representative edge cases. Values outside plausible bounds are set
 to `NA`.
 
 ```{r cap-outliers}
-df_clean <- df_clean %>% mutate(
-  roa             = ifelse(abs(roa) > 1, NA, roa),                          # |ROA| > 100% is implausible
-  capital_ratio   = ifelse(capital_ratio < 0 | capital_ratio > 1, NA, capital_ratio),
-  npl_ratio       = ifelse(npl_ratio < 0 | npl_ratio > 1, NA, npl_ratio),   # Must be in [0, 1]
-  nim             = ifelse(abs(nim) > 0.5, NA, nim),                        # |NIM| > 50% is implausible
-  asset_growth    = ifelse(abs(asset_growth) > 5, NA, asset_growth),        # > 500% YoY growth
-  loan_growth     = ifelse(abs(loan_growth) > 5, NA, loan_growth),
-  deposit_growth  = ifelse(abs(deposit_growth) > 5, NA, deposit_growth)
+# IQR-based outlier removal function
+remove_outliers_iqr <- function(x, k = 3) {
+  q1 <- quantile(x, 0.25, na.rm = TRUE)
+  q3 <- quantile(x, 0.75, na.rm = TRUE)
+  iqr <- q3 - q1
+  lower <- q1 - k * iqr
+  upper <- q3 + k * iqr
+  ifelse(x < lower | x > upper, NA, x)
+}
+
+outlier_cols <- c(
+  # Financial ratios
+  "roa", "roe", "capital_ratio", "npl_ratio", "nim", "cost_of_funding",
+  
+  # Growth rates
+  "asset_growth", "loan_growth", "deposit_growth", "liab_growth", "equity_growth",
+  
+  # Ratio changes
+  "capital_ratio_chg", "roa_chg", "roe_chg", "nim_chg", "cost_of_funding_chg",
+  
+  # Rolling 3-year std devs
+  "equity_sd_3y", "assets_sd_3y", "loans_sd_3y", "deposits_sd_3y",
+  "netinc_sd_3y", "roa_sd_3y",
+  
+  # Intra-year dynamics
+  "assets_sd_intra", "loans_sd_intra", "deposits_sd_intra", "equity_sd_intra",
+  "assets_max_decline", "loans_max_decline", "deposits_max_decline", "equity_max_decline"
 )
+
+df_clean <- df_clean %>%
+  mutate(across(all_of(outlier_cols), ~remove_outliers_iqr(., k = 3)))
+
+
 ```
----
 
 # Part D: Final Model Dataset Assembly
 
@@ -838,54 +866,52 @@ for modelling. Features are grouped into logical categories:
 - **Macroeconomic** — GDP growth, inflation, unemployment, interest rates
 
 ```{r create-model-dataset}
-
-
 df_model <- df_clean %>%
   select(
-    # --- Identifiers (keep for splitting / reference, drop before training) ---
+    #  Identifiers (keep for splitting / reference, drop before training) 
     id_rssd, year,
 
-    # --- Target ---
+    #  Target 
     crisis, growth,
 
-    # --- Balance sheet levels ---
+    #  Balance sheet levels 
     assets, equity, ln_tot_gross, deposits, liab_tot,
     cash, securities, llres, fixed_ass, oreo, othbor_liab, subdebt,
 
-    # --- Income statement & staffing ---
-    ytdnonint_inc, ytdnonint_exp,
+    #  Income statement & size 
+    ytdnonint_inc, ytdnonint_exp, ytdllprov, ytdnetinc, ytdint_inc, ytdint_exp,
     num_employees, age,
 
-    # --- Financial ratios ---
+    #  Financial ratios 
     capital_ratio, roa, roe, nim, cost_of_funding, npl_ratio,
 
-    # --- Growth rates ---
+    #  Growth rates 
     asset_growth, deposit_growth, loan_growth, liab_growth, equity_growth,
 
-    # --- Ratio changes (pp) ---
+    #  Ratio changes (pp) 
     capital_ratio_chg, roa_chg, roe_chg, nim_chg, cost_of_funding_chg,
 
-    # --- Rolling 3-year stats ---
+    #  Rolling 3-year stats 
     equity_sd_3y, assets_sd_3y,
     loans_sd_3y, deposits_sd_3y,
     netinc_sd_3y, roa_sd_3y,
 
-    # --- Loan composition ---
+    #  Loan composition 
     prop_ln_re, prop_ln_ci, prop_ln_cons, prop_ln_agr, 
 
-    # --- Deposit composition ---
+    #  Deposit composition 
     prop_demand_dep,
 
-    # --- Intra-year dynamics (quarterly seasonality features) ---
+    #  Intra-year dynamics (quarterly seasonality features) 
     assets_sd_intra, loans_sd_intra, deposits_sd_intra, equity_sd_intra,
     assets_max_decline, loans_max_decline, deposits_max_decline, equity_max_decline,
 
-    # --- Macroeconomic ---
+    #  Macroeconomic 
     gdp, inflation, unemployment, real_int_rate,
     pop_total, fed_funds_rate,
   ) %>%
   # Drop rows with no target or outside the study period
-  filter(!is.na(crisis) & year >= 1985 & !is.na(growth))
+  filter(!is.na(crisis) & year >= 1980 & year <= 2023 & !is.na(growth))
 
 cat("Model dataset dimensions:", nrow(df_model), "rows x", ncol(df_model), "columns\n")
 cat("Crisis rate:", round(mean(df_model$crisis, na.rm = TRUE) * 100, 2), "%\n")
@@ -898,27 +924,7 @@ Compute the pairwise correlation matrix for all numeric features and
 list pairs sorted by absolute correlation. Highly correlated features
 may cause multicollinearity issues in some model families.
 
-```{r correlation-check}
-num_df <- df_model %>%
-  select(-any_of(c("id_rssd", "year", "crisis")))
 
-cor_mat <- cor(num_df, use = "pairwise.complete.obs")
-
-# Extract the upper triangle (unique pairs only)
-cm <- cor_mat
-cm[lower.tri(cm, diag = TRUE)] <- NA
-idx <- which(abs(cm) > 0, arr.ind = TRUE)
-
-high_cor_df <- data.frame(
-  var1 = rownames(cm)[idx[, 1]],
-  var2 = colnames(cm)[idx[, 2]],
-  cor  = cm[idx]
-) %>% arrange(desc(abs(cor)))
-
-head(high_cor_df, 100)  
-```
-
----
 
 ## 21. Export Model-Ready Dataset
 

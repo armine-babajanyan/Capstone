@@ -61,7 +61,9 @@ knitr::opts_chunk$set(
 library(tidyverse)
 library(scales)
 library(knitr)
-library(effsize)   # Cohen's d
+library(effsize)
+library(effsize)
+library(car)
 ```
 
 ## 2. Load Model-Ready Data
@@ -102,6 +104,7 @@ eda_theme <- function(base_size = 11) {
       plot.caption      = element_text(colour = "grey45", size = base_size - 2),
       panel.grid.minor  = element_blank(),
       panel.grid.major  = element_line(colour = "grey92"),
+      axis.line         = element_line(colour = "grey70"),
       strip.text        = element_text(face = "bold", size = base_size - 1),
       legend.position   = "top",
       legend.title      = element_blank(),
@@ -189,6 +192,7 @@ ggplot(target_tbl, aes(x = crisis_lbl, y = n, fill = crisis_lbl)) +
   geom_text(aes(label = comma(n)), vjust = -0.4, size = 3.6) +
   scale_fill_manual(values = crisis_colors) +
   scale_y_continuous(labels = comma, expand = expansion(mult = c(0, 0.1))) +
+  coord_cartesian(clip = "off") +
   labs(title = "Class balance",
        subtitle = "Crisis bank-years are a small minority of the sample",
        x = NULL, y = "Bank-years") +
@@ -336,26 +340,24 @@ plot_density <- function(feats, title, log_x = FALSE) {
   d <- df_model %>%
     select(crisis_lbl, all_of(feats)) %>%
     pivot_longer(-crisis_lbl, names_to = "feature", values_to = "value") %>%
-    filter(!is.na(value)) %>%
-    group_by(feature) %>%
-    mutate(value = winsorize(value)) %>%
-    ungroup()
-
+    filter(!is.na(value) & is.finite(value))
+  
   if (log_x) {
-    d <- d %>% mutate(value = ifelse(value > 0, log10(value), NA_real_)) %>%
-      filter(!is.na(value))
+    d <- d %>% 
+      filter(value > 0) %>%
+      mutate(value = log10(value))
     xlab <- "log10(value)"
   } else {
     xlab <- "Value"
   }
-
+  
   ggplot(d, aes(x = value, fill = crisis_lbl, colour = crisis_lbl)) +
     geom_density(alpha = 0.35, linewidth = 0.4) +
     facet_wrap(~ feature, scales = "free", ncol = 3) +
     scale_fill_manual(values = crisis_colors) +
     scale_colour_manual(values = crisis_colors) +
     labs(title = title,
-         subtitle = "Conditional densities by crisis status (winsorised)",
+         subtitle = "Conditional densities by crisis status",
          x = xlab, y = "Density") +
     eda_theme()
 }
@@ -445,7 +447,7 @@ plot_box <- function(feats, title, log_y = FALSE) {
                  outlier.size = 0.4,
                  outlier.alpha = 0.3,
                  linewidth = 0.3) +
-    facet_wrap(~ feature, scales = "free_y", ncol = 3) +
+    facet_wrap(~ feature, scales = "free", ncol = 3) +
     scale_fill_manual(values = crisis_colors) +
     labs(title = title,
          subtitle = "Winsorised at 1st / 99th percentile for display",
@@ -549,7 +551,7 @@ Distributional differences are quantified with two complementary measures:
 A feature is a strong candidate predictor when the Wilcoxon p-value is
 small **and** |d| is not negligible.
 
-```{r density-fn}
+```{r density-fn2}
 plot_density <- function(feats, title, log_x = FALSE) {
   d <- df_model %>%
     select(crisis_lbl, all_of(feats)) %>%
@@ -626,13 +628,13 @@ discrim %>%
   ggplot(aes(x = cohen_d, y = feature, fill = sign)) +
   geom_col(width = 0.7) +
   geom_vline(xintercept = 0, colour = "grey40", linewidth = 0.3) +
-  geom_vline(xintercept = c(-0.2, 0.2),
+  geom_vline(xintercept = c(-0.1, 0.1),
              linetype = "dashed", colour = "grey60", linewidth = 0.3) +
   scale_fill_manual(values = c("Higher in crisis" = crisis_colors["Crisis"],
                                "Lower in crisis"  = crisis_colors["Non-crisis"])) +
   labs(title = "Feature discrimination ranked by Cohen's d",
        subtitle = "Dashed lines = small-effect threshold (|d| = 0.2)",
-       x = "Cohen's d (crisis − non-crisis, standardised)",
+       x = "Cohen's d (crisis - non-crisis, standardised)",
        y = NULL) +
   eda_theme()
 ```
@@ -683,6 +685,7 @@ discrim %>%
                                crisis_colors["Non-crisis"],
                                crisis_colors["Crisis"])) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.18))) +
+  coord_cartesian(clip = "off") +
   labs(title = "How many features carry a meaningful crisis signal?",
        subtitle = "Buckets based on |Cohen's d|",
        x = NULL, y = "Number of features") +
@@ -747,6 +750,7 @@ plot_crisis_rate_by_bin <- function(bin_col, title) {
               vjust = -0.2, size = 3.2, lineheight = 0.95) +
     scale_y_continuous(labels = percent_format(accuracy = 0.1),
                        expand = expansion(mult = c(0, 0.2))) +
+    coord_cartesian(clip = "off") +
     labs(title = title,
          x = NULL, y = "Crisis rate") +
     eda_theme() +
@@ -945,9 +949,9 @@ ggplot(traj_plot_data, aes(x = years_before)) +
   geom_hline(aes(yintercept = nc_median),
              colour = crisis_colors["Non-crisis"],
              linetype = "dashed", linewidth = 0.5) +
-  facet_wrap(~ feature, scales = "free_y", ncol = 3) +
+  facet_wrap(~ feature, scales = "free", ncol = 3) +
   scale_x_continuous(breaks = -5:0,
-                     labels = c("t−5", "t−4", "t−3", "t−2", "t−1", "t")) +
+                     labels = c("t-5", "t-4", "t-3", "t-2", "t-1", "t")) +
   labs(title = "Feature trajectories in the five years before a crisis event",
        subtitle = paste0("Red line/ribbon = crisis banks (median, IQR); ",
                          "blue dashed line = non-crisis baseline median"),
@@ -959,7 +963,7 @@ ggplot(traj_plot_data, aes(x = years_before)) +
 ## 18. Gap to Baseline at Each Offset
 
 A single number per offset makes the drift direction explicit: for each
-feature and each offset we compute (crisis median − non-crisis median),
+feature and each offset we compute (crisis median - non-crisis median),
 standardised by the non-crisis IQR so values are comparable across
 features.
 
@@ -990,43 +994,162 @@ ggplot(gap_df,
                        midpoint = 0,
                        name = "Std. gap") +
   scale_x_continuous(breaks = -5:0,
-                     labels = c("t−5", "t−4", "t−3", "t−2", "t−1", "t")) +
+                     labels = c("t-5", "t-4", "t-3", "t-2", "t-1", "t")) +
   labs(title = "Standardised gap to non-crisis baseline by event-time",
-       subtitle = "Gap = (crisis median − non-crisis median) / non-crisis IQR",
+       subtitle = "Gap = (crisis median - non-crisis median) / non-crisis IQR",
        x = "Years relative to crisis event", y = NULL) +
   eda_theme() +
   theme(panel.grid = element_blank())
 ```
 
----
+```{r final-clean}
+train <- df_model %>% filter(year <= 2012)
+feature_cols <- setdiff(names(df_model), c("id_rssd", "year", "crisis", "growth"))
+numeric_features <- feature_cols[sapply(df_model[feature_cols], is.numeric)]
+cat("Starting features:", length(numeric_features), "\n")
+cat(paste(numeric_features, collapse = ", "), "\n")
+```
 
-# Takeaways
+```{r d-filter}
+d_results <- tibble(feature = character(), cohens_d = numeric(), decision = character())
 
-- The target is heavily imbalanced and its annual rate tracks known stress
-  episodes (late-1980s thrift crisis, 2008–2010, 2020), which is a basic
-  sanity check that the composite `crisis` label is behaving sensibly.
-- Across feature groups, the conditional densities under crisis and
-  non-crisis separate visibly — most strongly in capital adequacy
-  (`capital_ratio`), profitability (`roa`, `roe`), asset quality proxies
-  (`llres`, `oreo`), and the novel intra-year volatility / max-decline
-  features.
-- The Cohen's d ranking provides a single summary of discriminative power
-  per feature and directly supports the feature selection in
-  `03_data_preparation.Rmd`: the bulk of included features show non-
-  negligible effect sizes with highly significant Wilcoxon p-values,
-  which is empirical justification for keeping them as model inputs.
-- The stratified analysis (Part F) shows that crisis rates vary
-  structurally with age, employee count, and asset size. The top
-  features retain their sign and non-trivial effect sizes inside most
-  subgroup bins, which is evidence that the signal is not an artefact of
-  one segment. Bins where a feature's effect collapses point to
-  interactions that tree ensembles should pick up.
-- The event-time analysis (Part G) shows that key features drift away
-  from the non-crisis baseline in the years *before* an event rather
-  than only jumping at the event itself. This is the strongest univariate
-  evidence for an early-warning use case: the signal is present at t−3
-  and t−4, not just t−1.
-- Features with negligible effect sizes in this univariate view are not
-  automatically discarded — tree ensembles capture interactions that
-  univariate tests cannot — but they are flagged here for later review
-  via SHAP and permutation importance.
+for (feat in numeric_features) {
+  x <- train[[feat]][train$crisis == 0]
+  y <- train[[feat]][train$crisis == 1]
+  x <- x[is.finite(x)]
+  y <- y[is.finite(y)]
+  
+  if (length(x) < 30 | length(y) < 30) {
+    if (feat == "num_employees") {
+      d_results <- bind_rows(d_results, tibble(feature = feat, cohens_d = NA, decision = "KEEP"))
+    } else {
+      d_results <- bind_rows(d_results, tibble(feature = feat, cohens_d = NA, decision = "DROPPED (insufficient data)"))
+    }
+    next
+  }
+  
+  d <- tryCatch(abs(cohen.d(y, x, na.rm = TRUE)$estimate), error = function(e) NA)
+  
+  if (feat == "num_employees" || (!is.na(d) && d >= 0.1)) {
+    d_results <- bind_rows(d_results, tibble(feature = feat, cohens_d = round(d, 4), decision = "KEEP"))
+  } else {
+    d_results <- bind_rows(d_results, tibble(feature = feat, cohens_d = round(d, 4), decision = "DROPPED"))
+  }
+}
+
+d_results <- d_results %>% arrange(desc(cohens_d))
+```
+
+```{r d-results}
+cat("=== DROPPED by Cohen's d (|d| < 0.1) ===\n")
+d_results %>% filter(decision != "KEEP") %>% print(n = 100)
+
+cat("\n=== KEPT after Cohen's d ===\n")
+d_results %>% filter(decision == "KEEP") %>% print(n = 100)
+
+keep_d <- d_results %>% filter(decision == "KEEP") %>% pull(feature)
+cat("\nKept:", length(keep_d), "/ Dropped:", sum(d_results$decision != "KEEP"), "\n")
+```
+
+```{r vif filter}
+X_train <- train[keep_d]
+X_train <- X_train %>% mutate(across(everything(), ~replace(., !is.finite(.), NA)))
+
+# Median-impute instead of dropping rows (preserves all observations)
+X_train <- X_train %>%
+  mutate(across(everything(), ~ifelse(is.na(.), median(., na.rm = TRUE), .)))
+
+keep_vif <- keep_d
+vif_drops <- tibble(step = integer(), feature = character(), vif_value = numeric())
+step <- 0
+
+repeat {
+  if (length(keep_vif) < 2) break
+  
+  df_vif <- X_train[keep_vif]
+  
+  # Use a dummy response for VIF
+  df_vif$dummy_y <- rnorm(nrow(df_vif))
+  
+  fit <- lm(dummy_y ~ ., data = df_vif)
+  vifs <- tryCatch(vif(fit), error = function(e) NULL)
+  
+  if (is.null(vifs)) {
+    cat("VIF computation failed — likely rank deficiency. Stopping.\n")
+    break
+  }
+  
+  vifs_to_check <- vifs[names(vifs) != "num_employees"]
+  if (length(vifs_to_check) == 0 || max(vifs_to_check) < 10) break
+  
+  step <- step + 1
+  worst <- names(which.max(vifs_to_check))
+  vif_drops <- bind_rows(vif_drops, tibble(
+    step = step, feature = worst, vif_value = round(max(vifs_to_check), 1)
+  ))
+  cat("Step", step, ": drop", worst, "(VIF =", round(max(vifs_to_check), 1), ")\n")
+  keep_vif <- setdiff(keep_vif, worst)
+}
+```
+
+
+```{r vif results}
+cat("=== DROPPED by VIF (threshold = 10) ===\n")
+if (nrow(vif_drops) > 0) {
+  print(vif_drops)
+} else {
+  cat("None — all VIFs were below 10\n")
+}
+
+cat("\n=== SURVIVING features ===\n")
+cat(paste(keep_vif, collapse = ", "), "\n")
+cat("\nFinal count:", length(keep_vif), "\n")
+```
+
+```{r}
+df_final <- X_train[keep_vif]
+df_final$dummy_y <- rnorm(nrow(df_final))
+
+fit_final <- lm(dummy_y ~ ., data = df_final)
+final_vifs <- vif(fit_final)
+
+tibble(feature = names(final_vifs), vif = round(final_vifs, 2)) %>%
+  arrange(desc(vif)) %>%
+  print(n = 100)
+```
+
+
+```{r}
+summary_table <- d_results %>%
+  mutate(
+    survived_cohens_d = decision == "KEEP",
+    survived_vif = feature %in% keep_vif,
+    final_status = case_when(
+      !survived_cohens_d ~ "Dropped (Cohen's d)",
+      !survived_vif      ~ "Dropped (VIF)",
+      TRUE               ~ "Selected"
+    )
+  ) %>%
+  select(feature, cohens_d, final_status) %>%
+  arrange(final_status, desc(cohens_d))
+
+cat("=== Complete feature selection summary ===\n")
+print(summary_table, n = 100)
+
+cat("\nFinal counts:\n")
+summary_table %>% count(final_status) %>% print()
+```
+
+```{r}
+writeLines(keep_vif, "../data/processed_data/selected_features.txt")
+
+df_model_final <- df_model %>%
+  select(id_rssd, year, crisis, growth, all_of(keep_vif))
+
+write_csv(df_model_final, "../data/processed_data/df_model.csv")
+cat("Final model dataset:", nrow(df_model_final), "rows x", ncol(df_model_final), "columns\n")
+```
+
+
+
+

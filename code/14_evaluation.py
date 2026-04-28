@@ -38,8 +38,8 @@ from src.preprocessing import log_transform_dollars
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
 
-MODEL_NAMES = ["logit", "lasso", "hazard_cloglog", "hazard_logit",
-               "mundlak", "cox", "xgb", "lgbm", "rf", "gpboost"]
+MODEL_NAMES = ["logit", "lasso", "hazard_logit",
+               "mundlak", "xgb", "lgbm", "rf", "gee_independence"]
 
 
 # ---------- metrics ----------
@@ -188,29 +188,7 @@ def predict_mundlak(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
     return bundle["model"].predict_proba(X_scaled)[:, 1]
 
 
-def predict_cox(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
-    """Cox model: compute log-partial-hazard, sigmoid to [0,1]."""
-    feature_cols = bundle["feature_cols"]
-    X = X_test_full[feature_cols].replace([np.inf, -np.inf], np.nan)
-    X = X.fillna(bundle["median"])
-    X_scaled = bundle["scaler"].transform(X)
-    log_ph = X_scaled @ bundle["model"].params_.to_numpy()
-    return 1 / (1 + np.exp(-log_ph))
 
-
-def predict_gpboost(model_path, features_path,
-                    X_test_full: pd.DataFrame,
-                    test_df: pd.DataFrame) -> np.ndarray:
-    import gpboost as gpb
-    feature_cols = json.loads(features_path.read_text())
-    bst = gpb.Booster(model_file=str(model_path))
-    group_test = test_df["id_rssd"].to_numpy()
-    gp_model = gpb.GPModel(group_data=group_test, likelihood="bernoulli_logit")
-    pred = bst.predict(data=X_test_full[feature_cols].to_numpy(),
-                       gp_model=gp_model, pred_latent=False)
-    if isinstance(pred, dict):
-        return pred["response_mean"]
-    return pred
 
 
 # ---------- main ----------
@@ -266,15 +244,12 @@ def main() -> None:
                 elif model_name == "lasso":
                     bundle = joblib.load(config.MODELS_DIR / f"lasso_{label}.joblib")
                     y_prob = predict_lasso(bundle, X_test_full)
-                elif model_name in ("hazard_cloglog", "hazard_logit"):
+                elif model_name == "hazard_logit":
                     bundle = joblib.load(config.MODELS_DIR / f"{model_name}_{label}.joblib")
                     y_prob = predict_hazard(bundle, test)
                 elif model_name == "mundlak":
                     bundle = joblib.load(config.MODELS_DIR / f"mundlak_{label}.joblib")
                     y_prob = predict_mundlak(bundle, X_test_full)
-                elif model_name == "cox":
-                    bundle = joblib.load(config.MODELS_DIR / f"cox_{label}.joblib")
-                    y_prob = predict_cox(bundle, X_test_full)
                 elif model_name == "rf":
                     bundle = joblib.load(config.MODELS_DIR / f"rf_{label}.joblib")
                     y_prob = predict_rf(bundle, X_test_full)
@@ -290,12 +265,18 @@ def main() -> None:
                         config.MODELS_DIR / f"lgbm_{label}.features.json",
                         X_test_full,
                     )
-                elif model_name == "gpboost":
-                    y_prob = predict_gpboost(
-                        config.MODELS_DIR / f"gpboost_{label}.json",
-                        config.MODELS_DIR / f"gpboost_{label}.features.json",
-                        X_test_full, test,
-                    )
+                elif model_name == "gee_independence":
+                    bundle = joblib.load(config.MODELS_DIR / f"gee_independence_{label}.joblib")
+                    # GEE predict: rebuild scaled features + constant
+                    import statsmodels.api as sm
+                    from sklearn.preprocessing import StandardScaler
+                    cols = bundle["feature_cols"]
+                    X = X_test_full[cols].replace([np.inf, -np.inf], np.nan)
+                    X = X.fillna(bundle["median"])
+                    X_scaled = pd.DataFrame(bundle["scaler"].transform(X),
+                                            index=X.index, columns=cols)
+                    X_const = sm.add_constant(X_scaled)
+                    y_prob = bundle["result"].predict(X_const).to_numpy()
                 else:
                     continue
 

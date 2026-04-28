@@ -2,7 +2,7 @@
 
 Per Model_Plan.md sec 10:
   * Compute TreeSHAP values on the test set for the best XGBoost model
-    for each label (deteriorate_t1, growth_t1).
+    for each label (crisis, growth).
   * Produce beeswarm summary plot, bar plot of mean |SHAP|, and
     dependence plots for the top-10 features.
   * Cache SHAP arrays to results/shap/ so the symmetry test in

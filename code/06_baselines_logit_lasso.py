@@ -204,12 +204,14 @@ def main() -> None:
         # ---- LASSO with temporal-CV C selection ----
         print("  LASSO (L1) with temporal CV (scoring=PR-AUC)...")
         lasso = LogisticRegressionCV(
-            Cs=np.logspace(-3, 2, 12),
-            penalty="l1", solver="liblinear",
+            Cs=np.logspace(-3, 2, 10),
+            penalty="l1", solver="saga",
             scoring="average_precision",
             cv=cv_folds,
             class_weight="balanced",
-            max_iter=10000,
+            max_iter=1000,
+            tol=1e-3,
+            n_jobs=-1,
             random_state=config.RANDOM_SEED,
         ).fit(X_train_s, y_train, sample_weight=sample_weight)
         selected_C = float(lasso.C_[0])
