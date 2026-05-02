@@ -44,7 +44,13 @@ SECTIONS:
 -->
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  dev = "png",
+  fig.path = "../results/figures/03_prep-"
+)
 ```
 
 
@@ -458,9 +464,8 @@ sum(df_clean$crisis == 1, na.rm = TRUE)
 p <- df_clean %>%
   group_by(year) %>%
   summarise(
-    `Regulatory Notice`       = sum(notice_flag == 1, na.rm = TRUE),
-    `OCC (Old)`               = sum(occ_old_flag == 1, na.rm = TRUE),
-    `OCC (New)`               = sum(occ_new_flag == 1, na.rm = TRUE),
+    `FDIC Notice`       = sum(notice_flag == 1, na.rm = TRUE),
+    `OCC Notice`              = sum(pmax(occ_old_flag, occ_new_flag, na.rm = TRUE) == 1, na.rm = TRUE),
     `Bank Failure`            = sum(fail_flag == 1, na.rm = TRUE),
     `Critically Undercapitalized` = sum(critically_undercapitalized_flag == 1, na.rm = TRUE)
   ) %>%
@@ -485,7 +490,7 @@ p <- df_clean %>%
   )
 
 ggsave(
-  filename = "../paper/figures/flag_breakdown.png",
+  filename = "../results/figures/flag_breakdown.png",
   plot = p,
   width = 8,
   height = 5,
@@ -683,8 +688,8 @@ df_clean <- df_clean %>%
       !is.na(lead(ytdnetinc, 1)) & !is.na(ytdnetinc) &
       ytdnetinc > 0 &                                        # currently profitable
       lead(ytdnetinc, 1) > 0 &                               # profitable next year
-      lead(ytdnetinc, 1) >= ytdnetinc * 1.30 &               # 50%+ income growth
-      lead(roa, 1) > 0.01,                                   # ROA next year above 1%
+      lead(ytdnetinc, 1) >= ytdnetinc * 1.30 &               # 30%+ income growth
+      lead(roe) - roe > 0.03,                                   # 5 percentage point roe increase
       1L, 0L
     )
   ) %>%
@@ -753,6 +758,8 @@ df_clean <- df_clean %>%
     prop_ln_ci   = ifelse(ln_tot_gross > 0, ln_ci / ln_tot_gross, NA_real_),   # Commercial & industrial
     prop_ln_cons = ifelse(ln_tot_gross > 0, ln_cons / ln_tot_gross, NA_real_), # Consumer
     prop_ln_agr  = ifelse(ln_tot_gross > 0, ln_agr / ln_tot_gross, NA_real_),  # Agriculture
+    prop_ln_cc = ifelse(ln_tot_gross > 0, ln_cc / ln_tot_gross, NA_real_),  # Credit cards
+    prop_ln_fi = ifelse(ln_tot_gross > 0, ln_fi / ln_tot_gross, NA_real_)  # Financial Institutions
   )
 ```
 
@@ -791,7 +798,8 @@ df_clean <- df_clean %>%
     roa_chg             = roa             - lag(roa),
     roe_chg             = roe             - lag(roe),
     nim_chg             = nim             - lag(nim),
-    cost_of_funding_chg = cost_of_funding - lag(cost_of_funding)
+    cost_of_funding_chg = cost_of_funding - lag(cost_of_funding),
+    npl_chg = npl - lag(npl)
   ) %>%
   ungroup()
 ```
@@ -829,7 +837,7 @@ outlier_cols <- c(
   "asset_growth", "loan_growth", "deposit_growth", "liab_growth", "equity_growth",
   
   # Ratio changes
-  "capital_ratio_chg", "roa_chg", "roe_chg", "nim_chg", "cost_of_funding_chg",
+  "capital_ratio_chg", "roa_chg", "roe_chg", "nim_chg", "cost_of_funding_chg", "npl_chg",
   
   # Rolling 3-year std devs
   "equity_sd_3y", "assets_sd_3y", "loans_sd_3y", "deposits_sd_3y",
@@ -889,7 +897,7 @@ df_model <- df_clean %>%
     asset_growth, deposit_growth, loan_growth, liab_growth, equity_growth,
 
     #  Ratio changes (pp) 
-    capital_ratio_chg, roa_chg, roe_chg, nim_chg, cost_of_funding_chg,
+    capital_ratio_chg, roa_chg, roe_chg, nim_chg, cost_of_funding_chg, npl_chg,
 
     #  Rolling 3-year stats 
     equity_sd_3y, assets_sd_3y,
@@ -897,7 +905,7 @@ df_model <- df_clean %>%
     netinc_sd_3y, roa_sd_3y,
 
     #  Loan composition 
-    prop_ln_re, prop_ln_ci, prop_ln_cons, prop_ln_agr, 
+    prop_ln_re, prop_ln_ci, prop_ln_cons, prop_ln_agr, prop_ln_cc, prop_ln_fi, 
 
     #  Deposit composition 
     prop_demand_dep,

@@ -13,14 +13,15 @@ MODEL_FAMILY so you can rerun on LightGBM instead by setting it to "lgbm".
 
 Writes:
     results/shap/shap_values_<label>.npz          (values, base value, X)
-    paper/figures/shap_beeswarm_<label>.png
-    paper/figures/shap_bar_<label>.png
-    paper/figures/shap_dependence_<label>_<feature>.png   (top 10 per label)
+    results/figures/shap_beeswarm_<label>.png
+    results/figures/shap_bar_<label>.png
+    results/figures/shap_dependence_<label>_<feature>.png   (top 10 per label)
     results/metrics/shap_top_features.csv          (mean |SHAP| table per label)
 """
 import json
 import os
 import sys
+import joblib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -34,30 +35,34 @@ import lightgbm as lgb
 from src import config
 
 
-MODEL_FAMILY = os.environ.get("SHAP_MODEL", "xgb")   # "xgb" or "lgbm"
+MODEL_FAMILIES = ["xgb", "lgbm", "rf"]
 TOP_K_DEPENDENCE = 10
 TOP_K_BAR = 15
 
 
 # ---------- model loading ----------
 
-def load_tree_model(label: str):
+def load_tree_model(family: str, label: str):
     """Return (predict-compatible model, feature_cols)."""
-    if MODEL_FAMILY == "xgb":
+    if family == "xgb":
         feat_path = config.MODELS_DIR / f"xgb_{label}.features.json"
         model_path = config.MODELS_DIR / f"xgb_{label}.json"
         feature_cols = json.loads(feat_path.read_text())
         booster = xgb.Booster()
         booster.load_model(str(model_path))
         return booster, feature_cols
-    elif MODEL_FAMILY == "lgbm":
+    elif family == "lgbm":
         feat_path = config.MODELS_DIR / f"lgbm_{label}.features.json"
         model_path = config.MODELS_DIR / f"lgbm_{label}.txt"
         feature_cols = json.loads(feat_path.read_text())
         booster = lgb.Booster(model_file=str(model_path))
         return booster, feature_cols
+    elif family == "rf":
+        model_path = config.MODELS_DIR / f"rf_{label}.joblib"
+        bundle = joblib.load(model_path)
+        return bundle["model"], bundle["features"]
     else:
-        raise ValueError(f"MODEL_FAMILY must be 'xgb' or 'lgbm', got {MODEL_FAMILY!r}")
+        raise ValueError(f"Family must be 'xgb', 'lgbm', or 'rf', got {family!r}")
 
 
 def compute_shap(model, X: pd.DataFrame):
@@ -128,17 +133,8 @@ def plot_dependence(feature: str, shap_values: np.ndarray, X: pd.DataFrame,
 # ---------- main ----------
 
 def main() -> None:
-    print(f"SHAP analysis on model family: {MODEL_FAMILY}")
-    print(f"Reading {config.CLEAN_CSV} and {config.SPLITS_CSV}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-
-    test = df.loc[df["split"] == "test"].reset_index(drop=True)
-    print(f"  test rows: {len(test):,}")
-
     shap_dir = config.RESULTS_DIR / "shap"
-    figures_dir = config.ROOT / "paper" / "figures"
+    figures_dir = config.ROOT / "results" / "figures"
     metrics_dir = config.RESULTS_DIR / "metrics"
     shap_dir.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
@@ -146,56 +142,86 @@ def main() -> None:
 
     top_rows = []
 
-    for label in config.LABELS:
-        print(f"\n=== {label} ===")
-        model, feature_cols = load_tree_model(label)
-        X = test[feature_cols].copy()
+    for family in MODEL_FAMILIES:
+        print(f"\n--- Model Family: {family} ---")
+        for label in config.LABELS:
+            print(f"\n=== {label} ===")
 
-        print(f"  computing TreeSHAP on {len(X):,} rows x {len(feature_cols)} features...")
-        shap_values, base_value = compute_shap(model, X)
-        print(f"  base value: {base_value:.4f}   "
-              f"shap shape: {shap_values.shape}")
+            try:
+                model, feature_cols = load_tree_model(family, label)
+            except FileNotFoundError:
+                print(f"  Model files for {family}/{label} not found, skipping.")
+                continue
 
-        # Cache for symmetry test
-        cache_path = shap_dir / f"shap_values_{label}.npz"
-        np.savez_compressed(
-            cache_path,
-            values=shap_values,
-            base_value=np.array([base_value]),
-            X=X.to_numpy(),
-            feature_cols=np.array(feature_cols),
-        )
-        print(f"  wrote {cache_path}")
+            clean_csv = config.get_clean_csv(label)
+            splits_csv = config.get_splits_csv(label)
+            print(f"Reading {clean_csv} and {splits_csv}")
+            df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+            splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+            df = df.merge(splits, on=config.ID_COLS, how="inner")
 
-        # Mean |SHAP| ranking
-        mean_abs = (
-            pd.Series(np.abs(shap_values).mean(axis=0), index=feature_cols)
-            .sort_values(ascending=False)
-        )
-        for rank, (feat, val) in enumerate(mean_abs.items(), start=1):
-            top_rows.append({"label": label, "rank": rank,
-                             "feature": feat, "mean_abs_shap": float(val)})
+            test = df.loc[df["split"] == "test"].reset_index(drop=True)
+            print(f"  test rows: {len(test):,}")
 
-        # Plots
-        plot_beeswarm(
-            shap_values, X,
-            figures_dir / f"shap_beeswarm_{label}.png",
-            title=f"SHAP summary — {label} ({MODEL_FAMILY.upper()})",
-        )
-        plot_bar(
-            mean_abs,
-            figures_dir / f"shap_bar_{label}.png",
-            title=f"Mean |SHAP| — {label} ({MODEL_FAMILY.upper()})",
-        )
-        top_k = mean_abs.head(TOP_K_DEPENDENCE).index.tolist()
-        for feat in top_k:
-            safe = feat.replace("/", "_").replace(" ", "_")
-            plot_dependence(
-                feat, shap_values, X,
-                figures_dir / f"shap_dependence_{label}_{safe}.png",
-                title=f"{feat} — {label}",
+            # Performance optimization: sample for SHAP if dataset is large or using RF
+            SHAP_SAMPLE_SIZE = 2000
+            if len(test) > SHAP_SAMPLE_SIZE:
+                print(f"  sampling {SHAP_SAMPLE_SIZE:,} rows for SHAP stability and speed...")
+                X_full = test[feature_cols].copy()
+                X = X_full.sample(n=SHAP_SAMPLE_SIZE, random_state=config.RANDOM_SEED).sort_index()
+            else:
+                X = test[feature_cols].copy()
+
+            print(f"  computing TreeSHAP for {family} on {len(X):,} rows...")
+            shap_values, base_value = compute_shap(model, X)
+            print(f"  base value: {base_value:.4f}   "
+                  f"shap shape: {shap_values.shape}")
+
+            # Cache for symmetry test (usually for best model, here we cache all with family suffix)
+            cache_path = shap_dir / f"shap_values_{family}_{label}.npz"
+            np.savez_compressed(
+                cache_path,
+                values=shap_values,
+                base_value=np.array([base_value]),
+                X=X.to_numpy(),
+                feature_cols=np.array(feature_cols),
             )
-        print(f"  wrote beeswarm, bar, and {len(top_k)} dependence plots")
+            print(f"  wrote {cache_path}")
+
+            # Pretty-name the features for plot display
+            pretty_cols = [config.pretty(f) for f in feature_cols]
+            X_pretty = X.copy()
+            X_pretty.columns = pretty_cols
+            mean_abs = (
+                pd.Series(np.abs(shap_values).mean(axis=0), index=pretty_cols)
+                .sort_values(ascending=False)
+            )
+            for rank, (feat, val) in enumerate(mean_abs.items(), start=1):
+                top_rows.append({"family": family, "label": label, "rank": rank,
+                                 "feature": feature_cols[pretty_cols.index(feat)],
+                                 "mean_abs_shap": float(val)})
+
+            # Plots
+            plot_beeswarm(
+                shap_values, X_pretty,
+                figures_dir / f"shap_beeswarm_{family}_{label}.png",
+                title=f"SHAP summary — {label} ({family.upper()})",
+            )
+            plot_bar(
+                mean_abs,
+                figures_dir / f"shap_bar_{family}_{label}.png",
+                title=f"Mean |SHAP| — {label} ({family.upper()})",
+            )
+            top_k = mean_abs.head(TOP_K_DEPENDENCE).index.tolist()
+            for pfeat in top_k:
+                raw_feat = feature_cols[pretty_cols.index(pfeat)]
+                safe = raw_feat.replace("/", "_").replace(" ", "_")
+                plot_dependence(
+                    pfeat, shap_values, X_pretty,
+                    figures_dir / f"shap_dependence_{family}_{label}_{safe}.png",
+                    title=f"{pfeat} — {label} ({family.upper()})",
+                )
+            print(f"  wrote beeswarm, bar, and {len(top_k)} dependence plots")
 
     pd.DataFrame(top_rows).to_csv(
         metrics_dir / "shap_top_features.csv", index=False

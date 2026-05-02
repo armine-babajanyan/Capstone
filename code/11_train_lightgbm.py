@@ -101,32 +101,6 @@ def make_objective(X_train: pd.DataFrame, y_train: np.ndarray,
 # ---------- main ----------
 
 def main() -> None:
-    print(f"Reading {config.CLEAN_CSV} and {config.SPLITS_CSV}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-
-    excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
-                   + ["split", "cv_fold"])
-    feature_cols = [c for c in df.columns
-                    if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
-
-    train_mask = df["split"] == "train"
-    val_mask = df["split"] == "val"
-
-    X_probe = df.loc[train_mask, feature_cols]
-    feature_cols = [c for c in feature_cols
-                    if X_probe[c].notna().sum() > 0
-                    and X_probe[c].nunique(dropna=True) > 1]
-
-    X_train_full = log_transform_dollars(df.loc[train_mask, feature_cols].reset_index(drop=True))
-    X_val = log_transform_dollars(df.loc[val_mask, feature_cols].reset_index(drop=True))
-    print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}   "
-          f"features: {len(feature_cols)}")
-
-    cv_folds = positional_cv_folds(df, train_mask)
-    print(f"  temporal CV folds: {len(cv_folds)}")
-
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     metrics_dir = config.RESULTS_DIR / "metrics"
     logs_dir = config.RESULTS_DIR / "logs"
@@ -136,10 +110,42 @@ def main() -> None:
 
     all_metrics = []
     all_best_params: dict = {}
-    val_preds = df.loc[val_mask, config.ID_COLS].reset_index(drop=True).copy()
+    val_preds = None
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
+
+        clean_csv = config.get_clean_csv(label)
+        splits_csv = config.get_splits_csv(label)
+        print(f"Reading {clean_csv} and {splits_csv}")
+        df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        df = df.merge(splits, on=config.ID_COLS, how="inner")
+
+        excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
+                       + ["split", "cv_fold"])
+        feature_cols = [c for c in df.columns
+                        if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
+
+        train_mask = df["split"] == "train"
+        val_mask = df["split"] == "val"
+        
+        if val_preds is None:
+            val_preds = df.loc[val_mask, config.ID_COLS].reset_index(drop=True).copy()
+
+        X_probe = df.loc[train_mask, feature_cols]
+        feature_cols = [c for c in feature_cols
+                        if X_probe[c].notna().sum() > 0
+                        and X_probe[c].nunique(dropna=True) > 1]
+
+        X_train_full = log_transform_dollars(df.loc[train_mask, feature_cols].reset_index(drop=True))
+        X_val = log_transform_dollars(df.loc[val_mask, feature_cols].reset_index(drop=True))
+        print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}   "
+              f"features: {len(feature_cols)}")
+
+        cv_folds = positional_cv_folds(df, train_mask)
+        print(f"  temporal CV folds: {len(cv_folds)}")
+
         y_train = df.loc[train_mask, label].astype(int).to_numpy()
         y_val = df.loc[val_mask, label].astype(int).to_numpy()
         n_pos = int((y_train == 1).sum())

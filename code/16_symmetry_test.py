@@ -19,9 +19,9 @@ highlighting in the paper.
 
 Writes:
     results/metrics/symmetry_spearman.csv
-    paper/figures/symmetry_curves.png                  (grid of all shared features)
-    paper/figures/symmetry_<feature>.png               (one panel per shared feature)
-    paper/figures/symmetry_spearman_bar.png
+    results/figures/symmetry_curves.png                  (grid of all shared features)
+    results/figures/symmetry_<feature>.png               (one panel per shared feature)
+    results/figures/symmetry_spearman_bar.png
 """
 import sys
 from pathlib import Path
@@ -98,8 +98,8 @@ def bin_curve(x: np.ndarray, s: np.ndarray, n_bins: int = N_BINS):
 # ---------- main ----------
 
 def main() -> None:
-    label_deter = "deteriorate_t1"
-    label_growth = "growth_t1"
+    label_deter = "crisis"
+    label_growth = "growth"
     if not set([label_deter, label_growth]).issubset(config.LABELS):
         raise RuntimeError(
             f"Symmetry test expects both {label_deter} and {label_growth} "
@@ -178,7 +178,7 @@ def main() -> None:
     print(f"\nWrote {metrics_dir / 'symmetry_spearman.csv'}")
     print(sym_df.to_string(index=False))
 
-    figures_dir = config.ROOT / "paper" / "figures"
+    figures_dir = config.ROOT / "results" / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
 
     # --- per-feature panels ---

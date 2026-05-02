@@ -44,62 +44,13 @@ from src.preprocessing import log_transform_dollars
 # ---------- main ----------
 
 def main() -> None:
-    print(f"Reading {config.CLEAN_CSV} and {config.SPLITS_CSV}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-
-    train_mask = df["split"] == "train"
-    val_mask = df["split"] == "val"
-
-    # Feature set
-    excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
-                   + ["split", "cv_fold"])
-    feature_cols = [c for c in df.columns
-                    if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
-
-    X_probe = df.loc[train_mask, feature_cols]
-    feature_cols = [c for c in feature_cols
-                    if X_probe[c].notna().sum() > 0
-                    and X_probe[c].nunique(dropna=True) > 1]
-
-    X_raw = log_transform_dollars(df[feature_cols].replace([np.inf, -np.inf], np.nan))
-    median = X_raw.loc[train_mask].median()
-    X_imp = X_raw.fillna(median)
-
-    scaler = StandardScaler().fit(X_imp.loc[train_mask])
-    X_scaled = pd.DataFrame(
-        scaler.transform(X_imp), index=X_imp.index, columns=feature_cols
-    )
-
-    print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}   "
-          f"features: {len(feature_cols)}")
-
-    # GEE needs the group variable (bank id) as an array aligned with the data
-    groups_train = df.loc[train_mask, "id_rssd"].to_numpy()
-    groups_val = df.loc[val_mask, "id_rssd"].to_numpy()
-
-    n_banks_train = len(np.unique(groups_train))
-    n_banks_val = len(np.unique(groups_val))
-    print(f"  unique banks — train: {n_banks_train:,}   val: {n_banks_val:,}")
-
-    # Sort training data by bank id (GEE requires observations grouped by cluster)
-    train_order = df.loc[train_mask].sort_values("id_rssd").index
-    val_order = df.loc[val_mask].sort_values("id_rssd").index
-
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     metrics_dir = config.RESULTS_DIR / "metrics"
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
     results_metrics = []
     results_coefs = []
-    val_preds = df.loc[val_mask, config.ID_COLS].copy()
-
-    prep_bundle = {
-        "feature_cols": feature_cols,
-        "median": median,
-        "scaler": scaler,
-    }
+    val_preds = None
 
     structures = [
         ("independence", cov_struct.Independence()),
@@ -107,6 +58,61 @@ def main() -> None:
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
+
+        clean_csv = config.get_clean_csv(label)
+        splits_csv = config.get_splits_csv(label)
+        print(f"Reading {clean_csv} and {splits_csv}")
+        df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        df = df.merge(splits, on=config.ID_COLS, how="inner")
+
+        train_mask = df["split"] == "train"
+        val_mask = df["split"] == "val"
+
+        if val_preds is None:
+            val_preds = df.loc[val_mask, config.ID_COLS].copy()
+
+        # Feature set
+        excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
+                       + ["split", "cv_fold"])
+        feature_cols = [c for c in df.columns
+                        if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
+
+        X_probe = df.loc[train_mask, feature_cols]
+        feature_cols = [c for c in feature_cols
+                        if X_probe[c].notna().sum() > 0
+                        and X_probe[c].nunique(dropna=True) > 1]
+
+        X_raw = log_transform_dollars(df[feature_cols].replace([np.inf, -np.inf], np.nan))
+        median = X_raw.loc[train_mask].median()
+        X_imp = X_raw.fillna(median)
+
+        scaler = StandardScaler().fit(X_imp.loc[train_mask])
+        X_scaled = pd.DataFrame(
+            scaler.transform(X_imp), index=X_imp.index, columns=feature_cols
+        )
+
+        print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}   "
+              f"features: {len(feature_cols)}")
+
+        # GEE needs the group variable (bank id) as an array aligned with the data
+        groups_train = df.loc[train_mask, "id_rssd"].to_numpy()
+        groups_val = df.loc[val_mask, "id_rssd"].to_numpy()
+
+        n_banks_train = len(np.unique(groups_train))
+        n_banks_val = len(np.unique(groups_val))
+        print(f"  unique banks — train: {n_banks_train:,}   val: {n_banks_val:,}")
+
+        # Sort training data by bank id (GEE requires observations grouped by cluster)
+        train_order = df.loc[train_mask].sort_values("id_rssd").index
+        val_order = df.loc[val_mask].sort_values("id_rssd").index
+
+        prep_bundle = {
+            "feature_cols": feature_cols,
+            "median": median,
+            "scaler": scaler,
+        }
+
         y_train = df.loc[train_mask, label].astype(float)
         y_val = df.loc[val_mask, label].astype(int).to_numpy()
         print(f"  train pos rate: {y_train.mean():.4f}   "

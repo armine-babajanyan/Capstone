@@ -16,7 +16,7 @@ For each of the 5 models (logit, lasso, xgb, lgbm, rf) x 2 labels
 Writes:
     results/metrics/test_metrics.csv            (headline table)
     results/metrics/test_predictions.csv        (id, year, label, every prob column)
-    paper/tables/test_metrics.tex               (LaTeX fragment)
+    results/tables/test_metrics.tex               (LaTeX fragment)
 """
 import json
 import sys
@@ -66,9 +66,14 @@ def full_metrics(y_true: np.ndarray, y_prob: np.ndarray,
     type1 = fp / (fp + tn) if (fp + tn) else np.nan     # false alarm rate
     type2 = fn / (fn + tp) if (fn + tp) else np.nan     # missed-distress rate
     gmean = float(np.sqrt(sens * spec)) if np.isfinite(sens * spec) else np.nan
+    prec = tp / (tp + fp) if (tp + fp) else np.nan
+    acc = (tp + tn) / (tp + fp + fn + tn) if (tp + fp + fn + tn) else np.nan
     return {
         "pr_auc":        average_precision_score(y_true, y_prob),
         "roc_auc":       roc_auc_score(y_true, y_prob),
+        "accuracy":      acc,
+        "recall":        sens,
+        "precision":     prec,
         "brier":         brier_score_loss(y_true, y_prob),
         "threshold":     threshold,
         "sensitivity":   sens,
@@ -132,7 +137,7 @@ def predict_lgbm(model_path: Path, features_path: Path,
 def predict_hazard(bundle: dict, test_df: pd.DataFrame) -> np.ndarray:
     """Hazard model needs age/size splines + year dummies rebuilt on test."""
     import statsmodels.api as sm
-    result = bundle["result"]
+    result = bundle["model"]
     feature_cols = bundle["feature_cols"]
     scaler = bundle["scaler"]
     median = bundle["median"]
@@ -173,7 +178,7 @@ def predict_hazard(bundle: dict, test_df: pd.DataFrame) -> np.ndarray:
     X = X.fillna(median).replace([np.inf, -np.inf], np.nan).fillna(median)
     X_scaled = pd.DataFrame(scaler.transform(X), index=X.index, columns=X.columns)
     X_const = sm.add_constant(X_scaled)
-    return result.predict(X_const).to_numpy()
+    return np.asarray(result.predict(X_const))
 
 
 def predict_mundlak(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
@@ -194,19 +199,6 @@ def predict_mundlak(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
 # ---------- main ----------
 
 def main() -> None:
-    print(f"Reading {config.CLEAN_CSV} and {config.SPLITS_CSV}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-
-    test_mask = df["split"] == "test"
-    test = df.loc[test_mask].reset_index(drop=True)
-    print(f"  test rows: {len(test):,} "
-          f"(years {test['year'].min()}-{test['year'].max()})")
-    for lbl in config.LABELS:
-        print(f"    {lbl} positives: {int(test[lbl].sum())} "
-              f"({test[lbl].mean():.4f})")
-
     thresholds_path = config.RESULTS_DIR / "metrics" / "thresholds.csv"
     if not thresholds_path.exists():
         raise FileNotFoundError(
@@ -214,19 +206,40 @@ def main() -> None:
         )
     thresholds = pd.read_csv(thresholds_path)
 
-    # Feature pool: numeric, non-id, non-label, non-split. Individual models
-    # take the subset they were trained on via their saved feature list.
-    excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
-                   + ["split", "cv_fold"])
-    feat_pool = [c for c in test.columns
-                 if c not in excluded and pd.api.types.is_numeric_dtype(test[c])]
-    X_test_full = log_transform_dollars(test[feat_pool])
-
     rows = []
-    preds_out = test[config.ID_COLS + config.LABELS].copy()
+    preds_out = None
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
+
+        clean_csv = config.get_clean_csv(label)
+        splits_csv = config.get_splits_csv(label)
+        print(f"Reading {clean_csv} and {splits_csv}")
+        df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        df = df.merge(splits, on=config.ID_COLS, how="inner")
+
+        test_mask = df["split"] == "test"
+        test = df.loc[test_mask].reset_index(drop=True)
+        
+        if preds_out is None:
+            preds_out = test[config.ID_COLS].copy()
+            
+        preds_out[label] = test[label].to_numpy()
+
+        print(f"  test rows: {len(test):,} "
+              f"(years {test['year'].min()}-{test['year'].max()})")
+        print(f"    {label} positives: {int(test[label].sum())} "
+              f"({test[label].mean():.4f})")
+
+        # Feature pool: numeric, non-id, non-label, non-split. Individual models
+        # take the subset they were trained on via their saved feature list.
+        excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
+                       + ["split", "cv_fold"])
+        feat_pool = [c for c in test.columns
+                     if c not in excluded and pd.api.types.is_numeric_dtype(test[c])]
+        X_test_full = log_transform_dollars(test[feat_pool])
+
         y_true = test[label].astype(int).to_numpy()
 
         for model_name in MODEL_NAMES:
@@ -302,8 +315,8 @@ def main() -> None:
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
     col_order = [
-        "model", "label", "pr_auc", "roc_auc", "brier",
-        "threshold", "sensitivity", "specificity",
+        "model", "label", "pr_auc", "roc_auc", "accuracy", "recall", "precision",
+        "brier", "threshold", "sensitivity", "specificity",
         "type1_error", "type2_error", "g_mean", "recall_at_p50",
         "tp", "fp", "fn", "tn", "n_pos", "n_total",
     ]
@@ -315,19 +328,22 @@ def main() -> None:
     print(f"Wrote {metrics_dir / 'test_predictions.csv'}")
 
     # LaTeX fragment for the paper
-    tables_dir = config.ROOT / "paper" / "tables"
+    tables_dir = config.ROOT / "results" / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
-    latex_cols = ["model", "label", "pr_auc", "roc_auc", "brier",
-                  "sensitivity", "specificity", "g_mean",
-                  "type1_error", "type2_error", "recall_at_p50"]
-    (tables_dir / "test_metrics.tex").write_text(
-        metrics_df[latex_cols].to_latex(
-            index=False, float_format="%.3f",
-            caption="Test-set performance (feature years 2019--2022).",
-            label="tab:test_metrics",
+    
+    latex_cols = ["model", "accuracy", "recall", "precision", "pr_auc", "roc_auc"]
+    
+    for label in config.LABELS:
+        label_df = metrics_df[metrics_df["label"] == label][latex_cols]
+        out_path = tables_dir / f"test_metrics_{label}.tex"
+        out_path.write_text(
+            label_df.to_latex(
+                index=False, float_format="%.3f",
+                caption=f"Test-set performance: {label.capitalize()} target.",
+                label=f"tab:test_metrics_{label}",
+            )
         )
-    )
-    print(f"Wrote {tables_dir / 'test_metrics.tex'}")
+        print(f"Wrote {out_path}")
 
     print("\nHeadline test metrics:")
     print(metrics_df.to_string(index=False))

@@ -3,7 +3,7 @@
 For each label (deteriorate_t1, growth_t1):
   * Preprocess features (median-impute, winsorize 1/99th pct, standardize),
     with all statistics computed on the *training* window only.
-  * Plain logit with iterative VIF-based feature drop (threshold=10).
+  * Plain logit.
   * LASSO with C chosen by temporal CV (maximizing PR-AUC), using the gapped
     expanding-window folds produced by 04_splits.py.
   * Evaluate on the validation window, save models, coefficients, val preds.
@@ -30,7 +30,6 @@ from sklearn.metrics import (
     average_precision_score, roc_auc_score, brier_score_loss, confusion_matrix,
     precision_score, recall_score, accuracy_score, f1_score,
 )
-from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 from src import config
 from src.metrics import val_metrics
@@ -61,28 +60,7 @@ def drop_degenerate_columns(X: pd.DataFrame) -> list[str]:
     return keep
 
 
-def iterative_vif_drop(X: pd.DataFrame, threshold: float = 10.0) -> list[str]:
-    """Iteratively drop the feature with highest VIF until all are < threshold.
 
-    Non-finite VIFs (rank deficiency) are treated as infinity and dropped first.
-    """
-    cols = list(X.columns)
-    arr = X.to_numpy()
-    while cols:
-        arr_c = np.c_[np.ones(len(arr)), arr]  # intercept column for VIF formula
-        vifs = np.array([
-            variance_inflation_factor(arr_c, i + 1) for i in range(len(cols))
-        ])
-        vifs_for_argmax = np.where(np.isfinite(vifs), vifs, np.inf)
-        worst = int(np.argmax(vifs_for_argmax))
-        if np.isfinite(vifs).all() and vifs.max() < threshold:
-            break
-        dropped = cols.pop(worst)
-        arr = np.delete(arr, worst, axis=1)
-        print(f"    VIF drop: {dropped} (VIF={vifs_for_argmax[worst]:.1f})")
-    if not cols:
-        raise RuntimeError("VIF drop removed every feature.")
-    return cols
 
 
 
@@ -107,56 +85,6 @@ def build_cv_indexer(splits: pd.DataFrame, train_mask: pd.Series):
 # ---------- main ----------
 
 def main() -> None:
-    print(f"Reading {config.CLEAN_CSV} and {config.SPLITS_CSV}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-    print(f"  merged: {len(df):,} rows")
-
-    # Feature set: numeric, excluding ids / labels / label-components / split cols
-    excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
-                   + ["split", "cv_fold"])
-    feature_cols = [c for c in df.columns
-                    if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
-
-    train_mask = df["split"] == "train"
-    val_mask = df["split"] == "val"
-    print(f"  train rows: {train_mask.sum():,}   val rows: {val_mask.sum():,}")
-    print(f"  candidate features: {len(feature_cols)}")
-
-    # Drop degenerate columns using training data only
-    X_train_raw = df.loc[train_mask, feature_cols]
-    feature_cols = drop_degenerate_columns(X_train_raw)
-    X_train_raw = X_train_raw[feature_cols]
-    X_val_raw = df.loc[val_mask, feature_cols]
-    print(f"  features after degeneracy filter: {len(feature_cols)}")
-
-    # Log-transform dollar-amount features (compresses 25,000× skew)
-    X_train_raw = log_transform_dollars(X_train_raw)
-    X_val_raw = log_transform_dollars(X_val_raw)
-
-    # Preprocessing statistics on TRAIN only
-    median = X_train_raw.median()
-    lo, hi = compute_winsor_bounds(X_train_raw.fillna(median))
-
-    def preprocess(X: pd.DataFrame) -> pd.DataFrame:
-        return apply_winsor(X.fillna(median), lo, hi)
-
-    X_train_p = preprocess(X_train_raw)
-    X_val_p = preprocess(X_val_raw)
-
-    scaler = StandardScaler().fit(X_train_p)
-    X_train_s = pd.DataFrame(scaler.transform(X_train_p),
-                             index=X_train_p.index, columns=feature_cols)
-    X_val_s = pd.DataFrame(scaler.transform(X_val_p),
-                           index=X_val_p.index, columns=feature_cols)
-
-    # Recency weights: 2× weight for post-2000 observations
-    sample_weight = make_recency_weights(df.loc[train_mask, "year"])
-
-    cv_folds = build_cv_indexer(df, train_mask)
-    print(f"  temporal CV folds: {len(cv_folds)}")
-
     # Output locations
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     metrics_dir = config.RESULTS_DIR / "metrics"
@@ -164,38 +92,89 @@ def main() -> None:
 
     results_metrics = []
     results_coefs = []
-    val_preds = df.loc[val_mask, config.ID_COLS].copy()
-
-    # Preprocessing artifacts to bundle with each model (needed at test time)
-    prep_bundle = {
-        "feature_cols": feature_cols, "median": median,
-        "winsor_lo": lo, "winsor_hi": hi, "scaler": scaler,
-    }
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
+        clean_csv = config.get_clean_csv(label)
+        splits_csv = config.get_splits_csv(label)
+        print(f"Reading {clean_csv} and {splits_csv}")
+        df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        df = df.merge(splits, on=config.ID_COLS, how="inner")
+        print(f"  merged: {len(df):,} rows")
+
+        # Feature set: numeric, excluding ids / labels / label-components / split cols
+        excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
+                       + ["split", "cv_fold"])
+        feature_cols = [c for c in df.columns
+                        if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
+
+        train_mask = df["split"] == "train"
+        val_mask = df["split"] == "val"
+        print(f"  train rows: {train_mask.sum():,}   val rows: {val_mask.sum():,}")
+        print(f"  candidate features: {len(feature_cols)}")
+
+        # Drop degenerate columns using training data only
+        X_train_raw = df.loc[train_mask, feature_cols]
+        feature_cols = drop_degenerate_columns(X_train_raw)
+        X_train_raw = X_train_raw[feature_cols]
+        X_val_raw = df.loc[val_mask, feature_cols]
+        print(f"  features after degeneracy filter: {len(feature_cols)}")
+
+        # Log-transform dollar-amount features (compresses 25,000× skew)
+        X_train_raw = log_transform_dollars(X_train_raw)
+        X_val_raw = log_transform_dollars(X_val_raw)
+
+        # Preprocessing statistics on TRAIN only
+        median = X_train_raw.median()
+        lo, hi = compute_winsor_bounds(X_train_raw.fillna(median))
+
+        def preprocess(X: pd.DataFrame) -> pd.DataFrame:
+            return apply_winsor(X.fillna(median), lo, hi)
+
+        X_train_p = preprocess(X_train_raw)
+        X_val_p = preprocess(X_val_raw)
+
+        scaler = StandardScaler().fit(X_train_p)
+        X_train_s = pd.DataFrame(scaler.transform(X_train_p),
+                                 index=X_train_p.index, columns=feature_cols)
+        X_val_s = pd.DataFrame(scaler.transform(X_val_p),
+                               index=X_val_p.index, columns=feature_cols)
+
+        # Recency weights: 2× weight for post-2000 observations
+        sample_weight = make_recency_weights(df.loc[train_mask, "year"])
+
+        cv_folds = build_cv_indexer(df, train_mask)
+        print(f"  temporal CV folds: {len(cv_folds)}")
+
+        val_preds = df.loc[val_mask, config.ID_COLS].copy()
+
+        # Preprocessing artifacts to bundle with each model (needed at test time)
+        prep_bundle = {
+            "feature_cols": feature_cols, "median": median,
+            "winsor_lo": lo, "winsor_hi": hi, "scaler": scaler,
+        }
+
         y_train = df.loc[train_mask, label].astype(int).to_numpy()
         y_val = df.loc[val_mask, label].astype(int).to_numpy()
         print(f"  train pos rate: {y_train.mean():.4f}   "
               f"val pos rate: {y_val.mean():.4f}")
 
-        # ---- Plain logit with iterative VIF drop ----
-        print("  Plain logit + iterative VIF...")
-        vif_cols = iterative_vif_drop(X_train_s, threshold=10.0)
-        print(f"    kept {len(vif_cols)}/{len(feature_cols)} features")
+        # ---- Plain logit ----
+        print("  Plain logit...")
         logit = LogisticRegression(
             penalty=None, solver="lbfgs", max_iter=2000,
             class_weight="balanced", random_state=config.RANDOM_SEED,
-        ).fit(X_train_s[vif_cols], y_train, sample_weight=sample_weight)
+        ).fit(X_train_s, y_train, sample_weight=sample_weight)
 
-        p_val = logit.predict_proba(X_val_s[vif_cols])[:, 1]
+        p_val = logit.predict_proba(X_val_s)[:, 1]
         m = val_metrics(y_val, p_val)
-        m.update(model="logit", label=label, n_features=len(vif_cols))
+        m.update(model="logit", label=label, n_features=len(feature_cols))
         results_metrics.append(m)
 
-        joblib.dump({"model": logit, "features": vif_cols, **prep_bundle},
+        joblib.dump({"model": logit, "features": feature_cols, **prep_bundle},
                     config.MODELS_DIR / f"logit_{label}.joblib")
-        for feat, coef in zip(vif_cols, logit.coef_.ravel()):
+        for feat, coef in zip(feature_cols, logit.coef_.ravel()):
             results_coefs.append(
                 {"model": "logit", "label": label, "feature": feat, "coef": coef}
             )
@@ -233,6 +212,7 @@ def main() -> None:
                     {"model": "lasso", "label": label, "feature": feat, "coef": coef}
                 )
         val_preds[f"lasso_{label}"] = p_val
+        val_preds.to_csv(metrics_dir / f"val_predictions_baselines_{label}.csv", index=False)
 
     # Persist
     pd.DataFrame(results_metrics).to_csv(
@@ -241,7 +221,6 @@ def main() -> None:
     pd.DataFrame(results_coefs).to_csv(
         metrics_dir / "baselines_coefficients.csv", index=False
     )
-    val_preds.to_csv(metrics_dir / "val_predictions_baselines.csv", index=False)
 
     print("\nValidation metrics:")
     print(pd.DataFrame(results_metrics).to_string(index=False))

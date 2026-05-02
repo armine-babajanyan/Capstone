@@ -74,64 +74,70 @@ def add_mundlak_means(df: pd.DataFrame, feature_cols: list[str],
 # ---------- main ----------
 
 def main() -> None:
-    print(f"Reading {config.CLEAN_CSV} and {config.SPLITS_CSV}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-
-    train_mask = df["split"] == "train"
-    val_mask = df["split"] == "val"
-
-    # Base feature set
-    excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
-                   + ["split", "cv_fold"])
-    feature_cols = [c for c in df.columns
-                    if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
-
-    X_probe = df.loc[train_mask, feature_cols]
-    feature_cols = [c for c in feature_cols
-                    if X_probe[c].notna().sum() > 0
-                    and X_probe[c].nunique(dropna=True) > 1]
-    print(f"  base features: {len(feature_cols)}")
-
-    # Add Mundlak means (bank-level averages of each feature)
-    df, mean_cols = add_mundlak_means(df, feature_cols, train_mask)
-    all_feat_cols = feature_cols + mean_cols
-    print(f"  + {len(mean_cols)} Mundlak means = {len(all_feat_cols)} total features")
-
-    X_train_raw = log_transform_dollars(df.loc[train_mask, all_feat_cols])
-    X_val_raw = log_transform_dollars(df.loc[val_mask, all_feat_cols])
-
-    # Impute + standardize
-    X_train_raw = X_train_raw.replace([np.inf, -np.inf], np.nan)
-    X_val_raw = X_val_raw.replace([np.inf, -np.inf], np.nan)
-    median = X_train_raw.median()
-    X_train_imp = X_train_raw.fillna(median)
-    X_val_imp = X_val_raw.fillna(median)
-
-    scaler = StandardScaler().fit(X_train_imp)
-    X_train_s = pd.DataFrame(scaler.transform(X_train_imp),
-                             index=X_train_imp.index, columns=all_feat_cols)
-    X_val_s = pd.DataFrame(scaler.transform(X_val_imp),
-                           index=X_val_imp.index, columns=all_feat_cols)
-
-    print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}")
-
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     metrics_dir = config.RESULTS_DIR / "metrics"
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
     results_metrics = []
     results_coefs = []
-    val_preds = df.loc[val_mask, config.ID_COLS].copy()
-
-    prep_bundle = {
-        "feature_cols": feature_cols, "mean_cols": mean_cols,
-        "all_feat_cols": all_feat_cols, "median": median, "scaler": scaler,
-    }
+    val_preds = None
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
+
+        clean_csv = config.get_clean_csv(label)
+        splits_csv = config.get_splits_csv(label)
+        print(f"Reading {clean_csv} and {splits_csv}")
+        df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        df = df.merge(splits, on=config.ID_COLS, how="inner")
+
+        train_mask = df["split"] == "train"
+        val_mask = df["split"] == "val"
+
+        if val_preds is None:
+            val_preds = df.loc[val_mask, config.ID_COLS].copy()
+
+        # Base feature set
+        excluded = set(config.ID_COLS + config.LABELS + config.LABEL_COMPONENT_COLS
+                       + ["split", "cv_fold"])
+        feature_cols = [c for c in df.columns
+                        if c not in excluded and pd.api.types.is_numeric_dtype(df[c])]
+
+        X_probe = df.loc[train_mask, feature_cols]
+        feature_cols = [c for c in feature_cols
+                        if X_probe[c].notna().sum() > 0
+                        and X_probe[c].nunique(dropna=True) > 1]
+        print(f"  base features: {len(feature_cols)}")
+
+        # Add Mundlak means (bank-level averages of each feature)
+        df, mean_cols = add_mundlak_means(df, feature_cols, train_mask)
+        all_feat_cols = feature_cols + mean_cols
+        print(f"  + {len(mean_cols)} Mundlak means = {len(all_feat_cols)} total features")
+
+        X_train_raw = log_transform_dollars(df.loc[train_mask, all_feat_cols])
+        X_val_raw = log_transform_dollars(df.loc[val_mask, all_feat_cols])
+
+        # Impute + standardize
+        X_train_raw = X_train_raw.replace([np.inf, -np.inf], np.nan)
+        X_val_raw = X_val_raw.replace([np.inf, -np.inf], np.nan)
+        median = X_train_raw.median()
+        X_train_imp = X_train_raw.fillna(median)
+        X_val_imp = X_val_raw.fillna(median)
+
+        scaler = StandardScaler().fit(X_train_imp)
+        X_train_s = pd.DataFrame(scaler.transform(X_train_imp),
+                                 index=X_train_imp.index, columns=all_feat_cols)
+        X_val_s = pd.DataFrame(scaler.transform(X_val_imp),
+                               index=X_val_imp.index, columns=all_feat_cols)
+
+        print(f"  train: {train_mask.sum():,}   val: {val_mask.sum():,}")
+
+        prep_bundle = {
+            "feature_cols": feature_cols, "mean_cols": mean_cols,
+            "all_feat_cols": all_feat_cols, "median": median, "scaler": scaler,
+        }
+
         y_train = df.loc[train_mask, label].astype(int).to_numpy()
         y_val = df.loc[val_mask, label].astype(int).to_numpy()
         print(f"  train pos rate: {y_train.mean():.4f}   "

@@ -20,9 +20,9 @@ Writes:
     results/metrics/robust_size_subgroups.csv
     results/metrics/robust_permutation.csv
     results/metrics/robust_ablation.csv
-    paper/figures/robust_time_stability.png
-    paper/figures/robust_size_subgroups.png
-    paper/figures/robust_permutation_top.png
+    results/figures/robust_time_stability.png
+    results/figures/robust_size_subgroups.png
+    results/figures/robust_permutation_top.png
 """
 import json
 import os
@@ -147,39 +147,13 @@ def predict_fresh(model, X: pd.DataFrame) -> np.ndarray:
 
 def main() -> None:
     print(f"Robustness pack on model family: {ROBUST_MODEL}")
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    df = df.merge(splits, on=config.ID_COLS, how="inner")
-
-    train_mask = df["split"] == "train"
-    test_mask = df["split"] == "test"
-    print(f"  train rows: {train_mask.sum():,}   test rows: {test_mask.sum():,}")
-
-    # Size quartiles fit on training
-    if SIZE_COL not in df.columns:
-        print(f"  WARNING: '{SIZE_COL}' not in data; size-subgroup analysis skipped")
-        size_edges = None
-    else:
-        size_edges = np.quantile(
-            df.loc[train_mask, SIZE_COL].dropna(), [0, 0.25, 0.5, 0.75, 1.0])
-        size_edges[0] = -np.inf; size_edges[-1] = np.inf
-
+    
     thresholds = pd.read_csv(config.RESULTS_DIR / "metrics" / "thresholds.csv")
     best_params_path = config.RESULTS_DIR / "metrics" / f"{'xgboost' if ROBUST_MODEL == 'xgb' else 'lightgbm'}_best_params.json"
     best_params_all = json.loads(best_params_path.read_text())
 
-    # Feature-group token expansion
-    feat_pool = [c for c in df.columns
-                 if c not in set(config.ID_COLS + config.LABELS
-                                 + config.LABEL_COMPONENT_COLS
-                                 + ["split", "cv_fold"])
-                 and pd.api.types.is_numeric_dtype(df[c])]
-    FEATURE_GROUPS["intrayear"] = [
-        c for c in feat_pool if any(tok in c for tok in INTRAYEAR_TOKENS)
-    ]
-
     metrics_dir = config.RESULTS_DIR / "metrics"
-    figures_dir = config.ROOT / "paper" / "figures"
+    figures_dir = config.ROOT / "results" / "figures"
     metrics_dir.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
 
@@ -187,6 +161,37 @@ def main() -> None:
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
+
+        clean_csv = config.get_clean_csv(label)
+        splits_csv = config.get_splits_csv(label)
+        print(f"Reading {clean_csv} and {splits_csv}")
+        df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
+        df = df.merge(splits, on=config.ID_COLS, how="inner")
+
+        train_mask = df["split"] == "train"
+        test_mask = df["split"] == "test"
+        print(f"  train rows: {train_mask.sum():,}   test rows: {test_mask.sum():,}")
+
+        # Size quartiles fit on training
+        if SIZE_COL not in df.columns:
+            print(f"  WARNING: '{SIZE_COL}' not in data; size-subgroup analysis skipped")
+            size_edges = None
+        else:
+            size_edges = np.quantile(
+                df.loc[train_mask, SIZE_COL].dropna(), [0, 0.25, 0.5, 0.75, 1.0])
+            size_edges[0] = -np.inf; size_edges[-1] = np.inf
+
+        # Feature-group token expansion
+        feat_pool = [c for c in df.columns
+                     if c not in set(config.ID_COLS + config.LABELS
+                                     + config.LABEL_COMPONENT_COLS
+                                     + ["split", "cv_fold"])
+                     and pd.api.types.is_numeric_dtype(df[c])]
+        FEATURE_GROUPS["intrayear"] = [
+            c for c in feat_pool if any(tok in c for tok in INTRAYEAR_TOKENS)
+        ]
+
         booster, feature_cols = load_model(label)
         best = best_params_all[label]
         y_test = df.loc[test_mask, label].astype(int).to_numpy()
@@ -323,7 +328,8 @@ def main() -> None:
             d = (perm_df[perm_df["label"] == label]
                  .sort_values("mean_pr_auc_drop", ascending=False)
                  .head(n_per).iloc[::-1])
-            ax.barh(d["feature"], d["mean_pr_auc_drop"],
+            pretty_labels = [config.pretty(f) for f in d["feature"]]
+            ax.barh(pretty_labels, d["mean_pr_auc_drop"],
                     xerr=d["std_pr_auc_drop"], color="#1f77b4")
             ax.set_xlabel("PR-AUC drop when permuted")
             ax.set_title(label)

@@ -12,8 +12,8 @@ Reads the five val_predictions_*.csv files written by scripts 05-08.
 
 Writes:
     results/metrics/thresholds.csv
-    paper/figures/calibration_<label>.png
-    paper/figures/f2_vs_threshold_<label>.png
+    results/figures/calibration_<label>.png
+    results/figures/f2_vs_threshold_<label>.png
 """
 import sys
 from pathlib import Path
@@ -76,14 +76,17 @@ def best_f2_threshold(y_true: np.ndarray, y_prob: np.ndarray, beta: float = 2.0)
     return float(thresh[k]), float(fbeta[k]), float(prec[k]), float(rec[k])
 
 
-def load_val_frame() -> pd.DataFrame:
-    """Build a single DataFrame with labels and all model predictions on val."""
-    df = pd.read_csv(config.CLEAN_CSV, dtype={"id_rssd": "int64", "year": "int16"})
-    splits = pd.read_csv(config.SPLITS_CSV, dtype={"id_rssd": "int64", "year": "int16"})
+def load_val_frame(label: str) -> pd.DataFrame:
+    """Build a single DataFrame with labels and all model predictions on val for a specific label."""
+    clean_csv = config.get_clean_csv(label)
+    splits_csv = config.get_splits_csv(label)
+    
+    df = pd.read_csv(clean_csv, dtype={"id_rssd": "int64", "year": "int16"})
+    splits = pd.read_csv(splits_csv, dtype={"id_rssd": "int64", "year": "int16"})
 
     val_ids = splits.loc[splits["split"] == "val", config.ID_COLS]
     val = val_ids.merge(
-        df[config.ID_COLS + config.LABELS], on=config.ID_COLS, how="left"
+        df[config.ID_COLS + [label]], on=config.ID_COLS, how="left"
     )
 
     metrics_dir = config.RESULTS_DIR / "metrics"
@@ -93,7 +96,12 @@ def load_val_frame() -> pd.DataFrame:
             print(f"  WARNING: {path} missing; models from it will be skipped")
             continue
         preds = pd.read_csv(path, dtype={"id_rssd": "int64", "year": "int16"})
-        val = val.merge(preds, on=config.ID_COLS, how="left")
+        
+        # Only keep predictions for this label to avoid merge conflicts across different targets
+        keep_cols = config.ID_COLS + [col for col in preds.columns if col.endswith(f"_{label}")]
+        preds_label = preds[keep_cols]
+        
+        val = val.merge(preds_label, on=config.ID_COLS, how="left")
     return val
 
 
@@ -171,13 +179,17 @@ def plot_f2_vs_threshold(val: pd.DataFrame, label: str,
 # ---------- main ----------
 
 def main() -> None:
-    print("Loading validation predictions...")
-    val = load_val_frame()
-    print(f"  val rows: {len(val):,}")
-
     rows = []
-    for model in MODEL_NAMES:
-        for label in config.LABELS:
+    
+    figures_dir = config.ROOT / "results" / "figures"
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    
+    for label in config.LABELS:
+        print(f"\nLoading validation predictions for {label}...")
+        val = load_val_frame(label)
+        print(f"  val rows: {len(val):,}")
+
+        for model in MODEL_NAMES:
             col = f"{model}_{label}"
             if col not in val.columns:
                 print(f"  skip {col} (missing)")
@@ -186,6 +198,8 @@ def main() -> None:
             y_prob = val[col].to_numpy()
             mask = ~np.isnan(y_prob)
             yt, yp = y_true[mask], y_prob[mask]
+            if mask.sum() == 0:
+                continue
             t, f2, prec, rec = best_f2_threshold(yt, yp, beta=2.0)
             brier = brier_score_loss(yt, yp)
             rows.append({
@@ -196,22 +210,22 @@ def main() -> None:
             })
             print(f"  {model:<6s} {label:<18s} threshold={t:.4f}  "
                   f"F2={f2:.3f}  P={prec:.3f}  R={rec:.3f}  Brier={brier:.3f}")
+        
+        # Get threshold df for this label to plot
+        thresholds_df = pd.DataFrame([r for r in rows if r["label"] == label])
+        if not thresholds_df.empty:
+            cal_path = figures_dir / f"calibration_{label}.png"
+            f2_path = figures_dir / f"f2_vs_threshold_{label}.png"
+            plot_calibration(val, label, cal_path)
+            plot_f2_vs_threshold(val, label, thresholds_df, f2_path)
+            print(f"  wrote {cal_path}")
+            print(f"  wrote {f2_path}")
 
-    thresholds_df = pd.DataFrame(rows)
+    thresholds_all = pd.DataFrame(rows)
     metrics_dir = config.RESULTS_DIR / "metrics"
     metrics_dir.mkdir(parents=True, exist_ok=True)
-    thresholds_df.to_csv(metrics_dir / "thresholds.csv", index=False)
+    thresholds_all.to_csv(metrics_dir / "thresholds.csv", index=False)
     print(f"\nWrote {metrics_dir / 'thresholds.csv'}")
-
-    figures_dir = config.ROOT / "paper" / "figures"
-    figures_dir.mkdir(parents=True, exist_ok=True)
-    for label in config.LABELS:
-        cal_path = figures_dir / f"calibration_{label}.png"
-        f2_path = figures_dir / f"f2_vs_threshold_{label}.png"
-        plot_calibration(val, label, cal_path)
-        plot_f2_vs_threshold(val, label, thresholds_df, f2_path)
-        print(f"  wrote {cal_path}")
-        print(f"  wrote {f2_path}")
 
 
 if __name__ == "__main__":
