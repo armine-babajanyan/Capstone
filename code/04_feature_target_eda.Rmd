@@ -160,6 +160,7 @@ feat_lookup <- feature_groups %>%
 feature_names <- c(
   "assets" = "Assets",
   "equity" = "Equity",
+  "deposits" = "Deposits",
   "ln_tot_gross" = "Loans",
   "liab_tot" = "Liabilities",
   "ytdnetinc" = "Net Income",
@@ -419,7 +420,7 @@ plot_density <- function(feats, title, log_x = FALSE) {
 
 ```{r den-balance, fig.height=8}
 plot_density(log_features,
-             "Balance sheet — density by crisis status",
+             "Balance sheet Variables' Density by Crisis Status",
              log_x = TRUE)
 ```
 
@@ -427,7 +428,7 @@ plot_density(log_features,
 
 ```{r den-ratios, fig.height=5}
 plot_density(feature_groups[["Financial ratios"]],
-             "Financial ratios — density by crisis status")
+             "Financial ratios' Density by Crisis Status")
 ```
 
 ### 8.3 Growth rates
@@ -482,7 +483,7 @@ other_loans <- loan_avg %>%
   mutate(loan_type = "other")
 
 loan_pie <- bind_rows(loan_avg, other_loans) %>%
-  mutate(label = recode(loan_type,
+  mutate(label = dplyr::recode(loan_type,
                         prop_ln_re   = "Real Estate",
                         prop_ln_ci   = "C&I",
                         prop_ln_cons = "Consumer",
@@ -508,8 +509,7 @@ ggplot(loan_pie,
   coord_polar(theta = "y") +
   facet_wrap(~ crisis_lbl) +
   scale_fill_manual(values = loan_fill) +
-  labs(title = "Loan Portfolio Composition",
-       subtitle = "Average share of each loan type — Crisis vs Non-crisis banks",
+  labs(title = "Loan Portfolio Composition by Crisis Status",
        fill = NULL) +
   eda_theme() +
   theme(axis.title = element_blank(),
@@ -627,28 +627,28 @@ plot_box(feature_groups[["Financial ratios"]],
 
 ```{r box-growth, fig.height=5}
 plot_box(feature_groups[["Growth rates"]],
-         "Growth rates — boxplots by crisis status")
+         "Growth rates by Crisis Status")
 ```
 
 ### 9.3 Ratio changes
 
 ```{r box-ratio-chg, fig.height=5}
 plot_box(feature_groups[["Ratio changes"]],
-         "Ratio changes — boxplots by crisis status")
+         "Ratio changes by Crisis Status")
 ```
 
 ### 9.4 Rolling volatility
 
 ```{r box-rolling, fig.height=5}
 plot_box(feature_groups[["Rolling 3y std dev"]],
-         "Rolling volatility — boxplots by crisis status")
+         "Rolling volatility by Crisis Status")
 ```
 
 ### 9.5 Intra-year dynamics
 
 ```{r box-intra, fig.height=7}
 plot_box(feature_groups[["Intra-year dynamics"]],
-         "Intra-year dynamics — boxplots by crisis status")
+         "Intra-year dynamics by Crisis Status")
 ```
 
 ---
@@ -719,8 +719,8 @@ asset_breaks <- quantile(df_model$assets,
 df_strata <- df_model %>%
   mutate(
     age_bin = cut(age,
-                  breaks = c(-Inf, 10, 25, 50, Inf),
-                  labels = c("3–10y", "10–25y", "25–50y", "50y+"),
+                  breaks = c(-Inf, 15, 40, 70, Inf),
+                  labels = c("3–15y", "15–40y", "25–50y", "50y+"),
                   right = FALSE),
     emp_bin = cut(num_employees,
                   breaks = c(-Inf, 20, 100, 500, Inf),
@@ -793,12 +793,12 @@ p_age <- ggplot(df_model, aes(x = age, fill = crisis_lbl, colour = crisis_lbl)) 
   eda_theme()
 
 p_size <- ggplot(df_model %>% filter(num_employees > 0),
-                 aes(x = log10(num_employees), fill = crisis_lbl, colour = crisis_lbl)) +
+                 aes(x = num_employees, fill = crisis_lbl, colour = crisis_lbl)) +
   geom_density(alpha = 0.35, linewidth = 0.4) +
   scale_fill_manual(values = crisis_colors) +
   scale_colour_manual(values = crisis_colors) +
   labs(title = "Number of Employees — density by crisis status",
-       x = "log10(Number of Employees)", y = "Density") +
+       x = "Number of Employees", y = "Density") +
   eda_theme()
 
 grid.arrange(p_age, p_size, ncol = 1)

@@ -4,10 +4,10 @@ data/processed_data/*.rds
 data/processed_data/*.csv
 
 # Model artifacts (too large for git)
-models/rf_crisis.joblib
-models/lasso_crisis.joblib
-models/lasso_growth.joblib
-models/xgb_growth.json
+models/*.joblib
+models/*.json
+models/*.txt
+models/*.features.json
 
 # R workspace
 .RData
@@ -28,6 +28,7 @@ results/logs/*.db
 
 # SHAP cache
 results/shap/*.npy
+results/shap/*.npz
 
 # PDF output (regenerable)
 *.pdf

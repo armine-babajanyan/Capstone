@@ -465,11 +465,11 @@ p <- df_clean %>%
   group_by(year) %>%
   summarise(
     `FDIC Notice`       = sum(notice_flag == 1, na.rm = TRUE),
-    `OCC Notice`              = sum(pmax(occ_old_flag, occ_new_flag, na.rm = TRUE) == 1, na.rm = TRUE),
-    `Bank Failure`            = sum(fail_flag == 1, na.rm = TRUE),
+    `OCC Notice`        = sum(pmax(occ_old_flag, occ_new_flag, na.rm = TRUE) == 1, na.rm = TRUE),
+    `Bank Failure`      = sum(fail_flag == 1, na.rm = TRUE),
     `Critically Undercapitalized` = sum(critically_undercapitalized_flag == 1, na.rm = TRUE)
   ) %>%
-  mutate(year = year - 1) %>%   # shift crisis timing back one year
+  mutate(year = year - 1) %>%
   pivot_longer(-year, names_to = "Flag", values_to = "Count") %>%
   ggplot(aes(x = year, y = Count, color = Flag)) +
   geom_line(linewidth = 0.8) +
@@ -480,13 +480,21 @@ p <- df_clean %>%
   labs(
     x = "Year",
     y = "Number of Banks",
-    color = "Flag Type"
+    color = "Flag Type", 
+    title = "Flag Breakdown over Time"
   ) +
   theme_minimal(base_size = 10) +
   theme(
     panel.grid = element_blank(),
     legend.position = "bottom",
-    plot.title = element_text(face = "bold")
+    
+    # 🔽 increase sizes
+    axis.title = element_text(size = 10),
+    axis.text = element_text(size = 7),
+    legend.title = element_text(size = 11),
+    legend.text = element_text(size = 10),
+    
+    plot.title = element_text(size = 14, face = "bold", hjust = 0.5)
   )
 
 ggsave(
@@ -689,7 +697,7 @@ df_clean <- df_clean %>%
       ytdnetinc > 0 &                                        # currently profitable
       lead(ytdnetinc, 1) > 0 &                               # profitable next year
       lead(ytdnetinc, 1) >= ytdnetinc * 1.30 &               # 30%+ income growth
-      lead(roe) - roe > 0.03,                                   # 5 percentage point roe increase
+      lead(roe) - roe > 0.05,                                # 5 percentage point roe increase
       1L, 0L
     )
   ) %>%
@@ -799,7 +807,7 @@ df_clean <- df_clean %>%
     roe_chg             = roe             - lag(roe),
     nim_chg             = nim             - lag(nim),
     cost_of_funding_chg = cost_of_funding - lag(cost_of_funding),
-    npl_chg = npl - lag(npl)
+    npl_chg = npl_ratio - lag(npl_ratio)
   ) %>%
   ungroup()
 ```
@@ -845,7 +853,10 @@ outlier_cols <- c(
   
   # Intra-year dynamics
   "assets_sd_intra", "loans_sd_intra", "deposits_sd_intra", "equity_sd_intra",
-  "assets_max_decline", "loans_max_decline", "deposits_max_decline", "equity_max_decline"
+  "assets_max_decline", "loans_max_decline", "deposits_max_decline", "equity_max_decline",
+  
+  #Size
+  "num_employees"
 )
 
 df_clean <- df_clean %>%
