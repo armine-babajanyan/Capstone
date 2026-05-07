@@ -23,12 +23,19 @@ __pycache__/
 # OS files
 .DS_Store
 
-# Optuna logs (SQLite)
-results/logs/*.db
+# Results
+results/
 
-# SHAP cache
-results/shap/*.npy
-results/shap/*.npz
-
-# PDF output (regenerable)
+# PDF and HTML output (regenerable)
 *.pdf
+*.html
+
+# Python environments and tools
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# IDEs
+.idea/
+.vscode/
