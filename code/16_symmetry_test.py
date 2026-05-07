@@ -1,7 +1,7 @@
 """Symmetry test — deterioration vs growth SHAP drivers.
 
 Per Model_Plan.md sec 10 item 3:
-  1. Load cached SHAP values from 11_shap_analysis.py for both labels.
+  1. Load cached SHAP values from 15_shap_analysis.py for both labels.
   2. Rank features by mean |SHAP| and align the top-15 features appearing
      in either label.
   3. For each shared feature, bin observations by percentile of the
@@ -38,15 +38,16 @@ from src import config
 TOP_K = 15           # top-K by mean |SHAP| per label; union goes into the test
 N_BINS = 20          # number of percentile bins for the SHAP-vs-feature curves
 MIN_UNIQUE = N_BINS  # skip features with fewer unique values than bins
+MODEL_FAMILY = "xgb" # model to use (xgb, lgbm, or rf)
 
 
 # ---------- load cached SHAP ----------
 
-def load_shap(label: str):
-    path = config.RESULTS_DIR / "shap" / f"shap_values_{label}.npz"
+def load_shap(family: str, label: str):
+    path = config.RESULTS_DIR / "shap" / f"shap_values_{family}_{label}.npz"
     if not path.exists():
         raise FileNotFoundError(
-            f"{path} missing -- run 11_shap_analysis.py first."
+            f"{path} missing -- run 15_shap_analysis.py first."
         )
     with np.load(path, allow_pickle=False) as z:
         values = z["values"]
@@ -106,9 +107,9 @@ def main() -> None:
             f"in config.LABELS; got {config.LABELS}"
         )
 
-    print("Loading SHAP caches...")
-    sv_d, X_d, feats_d = load_shap(label_deter)
-    sv_g, X_g, feats_g = load_shap(label_growth)
+    print(f"Loading SHAP caches for {MODEL_FAMILY}...")
+    sv_d, X_d, feats_d = load_shap(MODEL_FAMILY, label_deter)
+    sv_g, X_g, feats_g = load_shap(MODEL_FAMILY, label_growth)
 
     shared_features = [c for c in feats_d if c in feats_g]
     print(f"  shared feature columns: {len(shared_features)}")

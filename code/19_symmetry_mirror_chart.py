@@ -189,7 +189,7 @@ def main() -> None:
 
     # Title and column headers — stacked above the plot area
     ax.set_title("Top 10 Features by Importance for Crisis vs Growth",
-                 fontsize=13, fontweight="bold", pad=30)
+                 fontsize=13, fontweight="bold", pad=30, loc="left")
     ax.text(-x_max * 0.50, len(df) + 0.35, "Crisis",
             ha="center", va="bottom", fontsize=11, fontweight="bold", color="#e63946")
     ax.text( x_max * 0.50, len(df) + 0.35, "Growth",

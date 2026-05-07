@@ -92,6 +92,7 @@ def main() -> None:
 
     results_metrics = []
     results_coefs = []
+    val_preds = None
 
     for label in config.LABELS:
         print(f"\n=== {label} ===")
@@ -147,7 +148,8 @@ def main() -> None:
         cv_folds = build_cv_indexer(df, train_mask)
         print(f"  temporal CV folds: {len(cv_folds)}")
 
-        val_preds = df.loc[val_mask, config.ID_COLS].copy()
+        if val_preds is None:
+            val_preds = df.loc[val_mask, config.ID_COLS].copy()
 
         # Preprocessing artifacts to bundle with each model (needed at test time)
         prep_bundle = {
@@ -212,7 +214,7 @@ def main() -> None:
                     {"model": "lasso", "label": label, "feature": feat, "coef": coef}
                 )
         val_preds[f"lasso_{label}"] = p_val
-        val_preds.to_csv(metrics_dir / f"val_predictions_baselines_{label}.csv", index=False)
+        # (Removed label-specific CSV save)
 
     # Persist
     pd.DataFrame(results_metrics).to_csv(
@@ -221,6 +223,8 @@ def main() -> None:
     pd.DataFrame(results_coefs).to_csv(
         metrics_dir / "baselines_coefficients.csv", index=False
     )
+    val_preds.to_csv(metrics_dir / "val_predictions_baselines.csv", index=False)
+    print(f"Wrote {metrics_dir / 'val_predictions_baselines.csv'}")
 
     print("\nValidation metrics:")
     print(pd.DataFrame(results_metrics).to_string(index=False))

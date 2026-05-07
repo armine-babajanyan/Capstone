@@ -402,15 +402,23 @@ plot_density <- function(feats, title, log_x = FALSE) {
                        fill = "ivory", inherit.aes = FALSE)
   }
   
-  p <- p +
-    geom_density(alpha = 0.35, linewidth = 0.4) +
-    facet_wrap(~ feature_label, scales = "free", ncol = 3) +
-    scale_fill_manual(values = crisis_colors) +
-    scale_colour_manual(values = crisis_colors) +
-    labs(title = title,
-         x = xlab, y = "Density") +
-    eda_theme() +
-    theme(panel.background = element_rect(fill = "transparent", colour = NA))
+p <- p +
+  geom_density(alpha = 0.35, linewidth = 0.4) +
+  facet_wrap(~ feature_label, scales = "free", ncol = 3) +
+  scale_fill_manual(values = crisis_colors) +
+  scale_colour_manual(values = crisis_colors) +
+  labs(title = title,
+       x = xlab, y = "Density") +
+  eda_theme() +
+  theme(
+    panel.background = element_rect(fill = "transparent", colour = NA),
+
+    axis.title = element_text(size = 14),
+    axis.text = element_text(size = 11),
+    strip.text = element_text(size = 12),     
+    legend.text = element_text(size = 11),
+    plot.title = element_text(size = 15, face = "bold", hjust = 0.5)  # centered
+  )
     
   return(p)
 }
@@ -420,7 +428,7 @@ plot_density <- function(feats, title, log_x = FALSE) {
 
 ```{r den-balance, fig.height=8}
 plot_density(log_features,
-             "Balance sheet Variables' Density by Crisis Status",
+             "Balance Sheet Variables: Density by Crisis Status",
              log_x = TRUE)
 ```
 
@@ -428,14 +436,14 @@ plot_density(log_features,
 
 ```{r den-ratios, fig.height=5}
 plot_density(feature_groups[["Financial ratios"]],
-             "Financial ratios' Density by Crisis Status")
+             "Financial Ratios: Density by Crisis Status")
 ```
 
 ### 8.3 Growth rates
 
 ```{r den-growth, fig.height=5}
 plot_density(feature_groups[["Growth rates"]],
-             "Growth rates — density by crisis status")
+             "Growth rates: density by crisis status")
 ```
 
 ### 8.4 Ratio changes
@@ -502,10 +510,10 @@ loan_fill <- setNames(RColorBrewer::brewer.pal(7, "Set1"),
 ggplot(loan_pie,
        aes(x = "", y = proportion, fill = label)) +
   geom_col(width = 1, colour = "white", linewidth = 0.4) +
-  geom_text(aes(label = ifelse(proportion >= 0.03,
+  geom_text(aes(label = ifelse(proportion >= 0.1,
                                 paste0(round(proportion * 100, 1), "%"), "")),
             position = position_stack(vjust = 0.5),
-            size = 3, colour = "grey15") +
+            size = 4, colour = "grey15") +
   coord_polar(theta = "y") +
   facet_wrap(~ crisis_lbl) +
   scale_fill_manual(values = loan_fill) +
@@ -515,7 +523,11 @@ ggplot(loan_pie,
   theme(axis.title = element_blank(),
         axis.text  = element_blank(),
         axis.ticks = element_blank(),
-        panel.grid = element_blank())
+        panel.grid = element_blank(),
+        strip.text = element_text(size = 12),      # facet title
+        legend.text = element_text(size = 11),
+        axis.line = element_blank(),
+        plot.title = element_text(size = 15, face = "bold", hjust = 0.5))
 ```
 
 ### 8.6.2 Deposit Composition — Crisis vs Non-Crisis
@@ -610,7 +622,12 @@ plot_box <- function(feats, title, log_y = FALSE) {
          x = NULL, y = ylab) +
     eda_theme() +
     theme(legend.position = "none",
-          panel.background = element_rect(fill = "transparent", colour = NA))
+          panel.background = element_rect(fill = "transparent", colour = NA),
+          axis.title = element_blank(),
+          axis.text = element_text(size = 11),
+          strip.text = element_text(size = 12),      # facet title
+          legend.text = element_text(size = 11),
+          plot.title = element_text(size = 15, face = "bold", hjust = 0.5))  # centered)
           
   return(p)
 }
@@ -719,12 +736,12 @@ asset_breaks <- quantile(df_model$assets,
 df_strata <- df_model %>%
   mutate(
     age_bin = cut(age,
-                  breaks = c(-Inf, 15, 40, 70, Inf),
-                  labels = c("3–15y", "15–40y", "25–50y", "50y+"),
+                  breaks = c(-Inf, 10, 25, 50, Inf),
+                  labels = c("3–10y", "10–25y", "25–50y", "50y+"),
                   right = FALSE),
     emp_bin = cut(num_employees,
-                  breaks = c(-Inf, 20, 100, 500, Inf),
-                  labels = c("<20", "20–100", "100–500", "500+"),
+                  breaks = c(-Inf, 20, 100, 200, Inf),
+                  labels = c("<20", "20–100", "100–200", "200+"),
                   right = FALSE),
     size_bin = cut(assets,
                    breaks = unique(asset_breaks),
@@ -742,25 +759,27 @@ bring features into the picture.
 plot_crisis_rate_by_bin <- function(bin_col, title) {
   d <- df_strata %>%
     filter(!is.na(.data[[bin_col]])) %>%
-    group_by(bin = .data[[bin_col]], crisis_lbl) %>%
-    summarise(n = n(), .groups = "drop") %>%
-    group_by(bin) %>%
-    mutate(total = sum(n),
-           share = n / total) %>%
-    ungroup()
+    group_by(bin = .data[[bin_col]]) %>%
+    summarise(
+      n_total = n(),
+      n_banks = n_distinct(id_rssd, na.rm = TRUE),
+      n_crisis = sum(crisis_lbl == "Crisis", na.rm = TRUE),
+      rate = n_crisis / n_total,
+      .groups = "drop"
+    )
 
-  ggplot(d, aes(x = bin, y = n, fill = crisis_lbl)) +
-    geom_col(width = 0.6) +
-    geom_text(aes(label = paste0(comma(n), "\n(",
-                                 percent(share, 0.1), ")")),
-              position = position_stack(vjust = 0.5),
-              size = 3, lineheight = 0.9, colour = "white", fontface = "bold") +
-    scale_fill_manual(values = crisis_colors) +
-    scale_y_continuous(labels = comma_format(),
-                       expand = expansion(mult = c(0, 0.05))) +
+  ggplot(d, aes(x = bin, y = rate)) +
+    geom_col(fill = crisis_colors["Crisis"], width = 0.6) +
+    geom_text(aes(label = paste0(percent(rate, 0.01), "\n(n = ", comma(n_banks), ")")),
+              vjust = -0.2, size = 3.5, lineheight = 0.9, colour = "black") +
+    scale_y_continuous(labels = percent_format(accuracy = 0.1),
+                       expand = expansion(mult = c(0, 0.15))) +
     labs(title = title,
-         x = NULL, y = "Number of bank-years") +
-    eda_theme()
+         x = NULL, y = "Crisis rate") +
+    eda_theme() +
+    theme(plot.title = element_text(size = 15, face = "bold"), 
+          axis.title = element_text(size = 12),
+          axis.text = element_text(size = 10))
 }
 ```
 

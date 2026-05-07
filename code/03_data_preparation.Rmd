@@ -467,14 +467,21 @@ p <- df_clean %>%
     `FDIC Notice`       = sum(notice_flag == 1, na.rm = TRUE),
     `OCC Notice`        = sum(pmax(occ_old_flag, occ_new_flag, na.rm = TRUE) == 1, na.rm = TRUE),
     `Bank Failure`      = sum(fail_flag == 1, na.rm = TRUE),
-    `Critically Undercapitalized` = sum(critically_undercapitalized_flag == 1, na.rm = TRUE)
+    `Critically Undercapitalized` = sum(critically_undercapitalized_flag == 1, na.rm = TRUE),
+    `Total Flags`       = sum(crisis == 1, na.rm = TRUE)
   ) %>%
   mutate(year = year - 1) %>%
   pivot_longer(-year, names_to = "Flag", values_to = "Count") %>%
   ggplot(aes(x = year, y = Count, color = Flag)) +
   geom_line(linewidth = 0.8) +
   geom_point(size = 1.5) +
-  scale_color_brewer(palette = "Set1") +
+  scale_color_manual(values = c(
+    "Bank Failure" = "#E41A1C",
+    "Critically Undercapitalized" = "#377EB8",
+    "FDIC Notice" = "#4DAF4A",
+    "OCC Notice" = "#984EA3",
+    "Total Flags" = "lightgrey"
+  )) +
   scale_x_continuous(breaks = scales::pretty_breaks(n = 10)) +
   scale_y_continuous(labels = scales::comma) +
   labs(
@@ -489,10 +496,10 @@ p <- df_clean %>%
     legend.position = "bottom",
     
     # 🔽 increase sizes
-    axis.title = element_text(size = 10),
-    axis.text = element_text(size = 7),
+    axis.title = element_text(size = 9),
+    axis.text = element_text(size = 11),
     legend.title = element_text(size = 11),
-    legend.text = element_text(size = 10),
+    legend.text = element_text(size = 11),
     
     plot.title = element_text(size = 14, face = "bold", hjust = 0.5)
   )

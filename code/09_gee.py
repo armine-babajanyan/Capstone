@@ -53,6 +53,7 @@ def main() -> None:
     val_preds = None
 
     structures = [
+        ("exchangeable", cov_struct.Exchangeable()),
         ("independence", cov_struct.Independence()),
     ]
 

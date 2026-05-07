@@ -1,0 +1,18 @@
+\begin{table}
+\caption{Test-set performance: Growth target.}
+\label{tab:test_metrics_growth}
+\begin{tabular}{lrrrrr}
+\toprule
+model & accuracy & recall & precision & pr_auc & roc_auc \\
+\midrule
+logit & 0.920 & 0.060 & 0.167 & 0.130 & 0.685 \\
+lasso & 0.924 & 0.032 & 0.134 & 0.124 & 0.669 \\
+hazard_logit & 0.839 & 0.304 & 0.144 & 0.089 & 0.590 \\
+mundlak & 0.725 & 0.336 & 0.085 & 0.086 & 0.575 \\
+xgb & 0.852 & 0.395 & 0.189 & 0.199 & 0.732 \\
+lgbm & 0.904 & 0.246 & 0.251 & 0.191 & 0.731 \\
+rf & 0.885 & 0.293 & 0.215 & 0.193 & 0.722 \\
+gee_independence & 0.913 & 0.092 & 0.174 & 0.119 & 0.660 \\
+\bottomrule
+\end{tabular}
+\end{table}

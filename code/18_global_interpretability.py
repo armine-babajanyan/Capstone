@@ -47,7 +47,6 @@ def main():
         "logit": metrics_dir / "baselines_coefficients.csv",
         "lasso": metrics_dir / "baselines_coefficients.csv",
         "hazard": metrics_dir / "hazard_coefficients.csv",
-        "mundlak": metrics_dir / "mundlak_coefficients.csv",
         "gee": metrics_dir / "gee_coefficients.csv",
     }
 
@@ -65,33 +64,36 @@ def main():
         elif model_key == "hazard":
              df = df[df["model"].str.startswith("hazard")]
         
-        for label in df["label"].unique():
-            label_df = df[df["label"] == label]
-            if label_df.empty: continue
-            
-            # Save individual plot
-            mname = label_df["model"].iloc[0] if "model" in label_df.columns else model_key
-            plot_path = figures_dir / f"coef_bar_{mname}_{label}.png"
-            plot_coef_bar(label_df, mname.upper(), label, plot_path)
-            print(f"  Saved {plot_path}")
-            
-            # Record for consensus (using absolute coef for rank)
-            label_df = label_df.copy()
-            label_df["importance"] = label_df["coef"].abs()
-            # Normalize importance to [0, 1] within model/label
-            max_imp = label_df["importance"].max()
-            if max_imp > 0:
-                label_df["norm_importance"] = label_df["importance"] / max_imp
-            else:
-                label_df["norm_importance"] = 0
-            
-            for _, row in label_df.iterrows():
-                all_importances.append({
-                    "model": mname,
-                    "label": label,
-                    "feature": row["feature"],
-                    "importance": row["norm_importance"]
-                })
+        models = df["model"].unique() if "model" in df.columns else [model_key]
+        for m in models:
+            m_df = df[df["model"] == m] if "model" in df.columns else df
+            for label in m_df["label"].unique():
+                label_df = m_df[m_df["label"] == label]
+                if label_df.empty: continue
+                
+                # Save individual plot
+                mname = m
+                plot_path = figures_dir / f"coef_bar_{mname}_{label}.png"
+                plot_coef_bar(label_df, mname.upper(), label, plot_path)
+                print(f"  Saved {plot_path}")
+                
+                # Record for consensus (using absolute coef for rank)
+                label_df = label_df.copy()
+                label_df["importance"] = label_df["coef"].abs()
+                # Normalize importance to [0, 1] within model/label
+                max_imp = label_df["importance"].max()
+                if max_imp > 0:
+                    label_df["norm_importance"] = label_df["importance"] / max_imp
+                else:
+                    label_df["norm_importance"] = 0
+                
+                for _, row in label_df.iterrows():
+                    all_importances.append({
+                        "model": mname,
+                        "label": label,
+                        "feature": row["feature"],
+                        "importance": row["norm_importance"]
+                    })
 
     shap_path = metrics_dir / "shap_top_features.csv"
     if shap_path.exists():
@@ -141,10 +143,10 @@ def main():
         top_pivot = pivot.head(20).drop(columns=["mean_importance", "n_models"])
         top_pivot.index = [config.pretty(f) for f in top_pivot.index]
         # Reorder and rename model columns
-        col_order = ["logit", "lasso", "hazard_logit", "mundlak",
+        col_order = ["logit", "lasso", "hazard_logit",
                      "gee_independence", "xgb", "lgbm", "rf"]
         col_rename = {"logit": "Logit", "lasso": "Lasso",
-                      "hazard_logit": "Hazard Logit", "mundlak": "Mundlak",
+                      "hazard_logit": "Hazard Logit",
                       "gee_independence": "GEE", "xgb": "XGB",
                       "lgbm": "LGBM", "rf": "RF"}
         col_order = [c for c in col_order if c in top_pivot.columns]
@@ -153,13 +155,13 @@ def main():
         from matplotlib.colors import LinearSegmentedColormap
         cmap_red = LinearSegmentedColormap.from_list("light_to_red", ["#fde8e8", "#8b0000"])
         sns.heatmap(top_pivot, annot=True, cmap=cmap_red, fmt=".2f",
-                    annot_kws={"fontsize": 11})
+                    annot_kws={"fontsize": 12})
         plt.title(f"Normalized Feature Importance Consensus: {label}\n(0=Least Important, 1=Most Important)",
-                  fontsize=15)
-        plt.xticks(fontsize=12, rotation=45, ha="right")
-        plt.yticks(fontsize=12)
-        plt.xlabel("Model", fontsize=13)
-        plt.ylabel("Feature", fontsize=13)
+                  fontsize=17)
+        plt.xticks(fontsize=14, rotation=45, ha="right")
+        plt.yticks(fontsize=14)
+        plt.xlabel("Model", fontsize=15)
+        plt.ylabel("Feature", fontsize=15)
         plt.tight_layout()
         consensus_plot = figures_dir / f"consensus_importance_{label}.png"
         plt.savefig(consensus_plot, dpi=200)
