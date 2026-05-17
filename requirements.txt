@@ -10,3 +10,4 @@ shap
 optuna
 statsmodels
 scipy
+Jinja2

@@ -1,16 +1,16 @@
-"""LGBM SHAP symmetry mirror-bar chart.
+"""XGBoost SHAP symmetry mirror-bar chart.
 
 Produces a single publication-quality butterfly bar chart showing
-mean |SHAP| for the top-10 crisis ∪ top-10 growth LightGBM features,
+mean |SHAP| for the top-10 crisis ∪ top-10 growth XGBoost features,
 with Spearman ρ annotations quantifying directional symmetry.
 
 Reads:
-    results/shap/shap_values_lgbm_crisis.npz
-    results/shap/shap_values_lgbm_growth.npz
+    results/shap/shap_values_xgb_crisis.npz
+    results/shap/shap_values_xgb_growth.npz
 
 Writes:
-    results/figures/lgbm_shap_symmetry_mirror.png
-    results/figures/lgbm_shap_symmetry_mirror.pdf
+    results/figures/xgb_shap_symmetry_mirror.png
+    results/figures/xgb_shap_symmetry_mirror.pdf
 """
 import sys
 from pathlib import Path
@@ -30,8 +30,8 @@ N_BINS = 20
 
 # ── helpers ──────────────────────────────────────────────────────────
 
-def load_lgbm_shap(label: str):
-    path = config.RESULTS_DIR / "shap" / f"shap_values_lgbm_{label}.npz"
+def load_xgb_shap(label: str):
+    path = config.RESULTS_DIR / "shap" / f"shap_values_xgb_{label}.npz"
     with np.load(path, allow_pickle=False) as z:
         values = z["values"]
         feature_cols = z["feature_cols"].tolist()
@@ -110,8 +110,8 @@ def prettify(name: str) -> str:
 # ── main ─────────────────────────────────────────────────────────────
 
 def main() -> None:
-    sv_c, X_c, feats_c = load_lgbm_shap("crisis")
-    sv_g, X_g, feats_g = load_lgbm_shap("growth")
+    sv_c, X_c, feats_c = load_xgb_shap("crisis")
+    sv_g, X_g, feats_g = load_xgb_shap("growth")
 
     rank_c = mean_abs_ranking(sv_c, feats_c)
     rank_g = mean_abs_ranking(sv_g, feats_g)
@@ -204,11 +204,11 @@ def main() -> None:
 
     out_dir = config.ROOT / "results" / "figures"
     out_dir.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_dir / "lgbm_shap_symmetry_mirror.png", dpi=300, bbox_inches="tight")
-    fig.savefig(out_dir / "lgbm_shap_symmetry_mirror.pdf", bbox_inches="tight")
+    fig.savefig(out_dir / "xgb_shap_symmetry_mirror.png", dpi=300, bbox_inches="tight")
+    fig.savefig(out_dir / "xgb_shap_symmetry_mirror.pdf", bbox_inches="tight")
     plt.close(fig)
-    print(f"\nWrote {out_dir / 'lgbm_shap_symmetry_mirror.png'}")
-    print(f"Wrote {out_dir / 'lgbm_shap_symmetry_mirror.pdf'}")
+    print(f"\nWrote {out_dir / 'xgb_shap_symmetry_mirror.png'}")
+    print(f"Wrote {out_dir / 'xgb_shap_symmetry_mirror.pdf'}")
 
 
 if __name__ == "__main__":

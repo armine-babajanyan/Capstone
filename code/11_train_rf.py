@@ -39,7 +39,7 @@ from src.preprocessing import log_transform_dollars
 
 
 
-N_TRIALS = int(os.environ.get("N_TRIALS", 20))
+N_TRIALS = int(os.environ.get("N_TRIALS", 5))
 
 
 

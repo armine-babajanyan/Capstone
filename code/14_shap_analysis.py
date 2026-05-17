@@ -65,6 +65,16 @@ def load_tree_model(family: str, label: str):
         raise ValueError(f"Family must be 'xgb', 'lgbm', or 'rf', got {family!r}")
 
 
+import shap.explainers._tree
+
+# Monkey-patch float in shap._tree to fix XGBoost 3.x base_score parsing bug
+original_float = float
+def patched_float(x):
+    if isinstance(x, str) and x.startswith('[') and x.endswith(']'):
+        x = x[1:-1]
+    return original_float(x)
+shap.explainers._tree.float = patched_float
+
 def compute_shap(model, X: pd.DataFrame):
     """Compute TreeSHAP values for a binary classifier.
 

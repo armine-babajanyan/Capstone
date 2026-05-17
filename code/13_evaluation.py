@@ -181,13 +181,32 @@ def predict_hazard(bundle: dict, test_df: pd.DataFrame) -> np.ndarray:
     return np.asarray(result.predict(X_const))
 
 
-def predict_mundlak(bundle: dict, X_test_full: pd.DataFrame) -> np.ndarray:
+def predict_mundlak(bundle: dict, X_test_full: pd.DataFrame, test_df: pd.DataFrame, full_df: pd.DataFrame, train_mask: pd.Series) -> np.ndarray:
     """Mundlak model uses base features + bank-level means."""
+    feature_cols = bundle["feature_cols"]
+    mean_cols = bundle["mean_cols"]
     all_cols = bundle["all_feat_cols"]
-    # Base features exist in X_test_full; bank means were added to df
-    # during training. For test banks not in training, means default to
-    # global average (already handled in 05b). Re-derive here.
-    X = X_test_full.reindex(columns=all_cols, fill_value=0)
+
+    # Compute bank-level means on training window
+    train_means = (
+        full_df.loc[train_mask]
+        .groupby("id_rssd")[feature_cols]
+        .mean()
+    )
+    # Global fallback for banks not in training
+    global_means = train_means.mean()
+
+    # Re-build the bank means for the test set
+    X_test_means = pd.DataFrame(index=test_df.index)
+    for col in feature_cols:
+        mcol = f"{col}_bankmean"
+        bank_mean_map = train_means[col]
+        X_test_means[mcol] = test_df["id_rssd"].map(bank_mean_map)
+        X_test_means[mcol] = X_test_means[mcol].fillna(global_means[col])
+
+    # Join base features (already log-transformed in X_test_full) and bank means (raw, like in training)
+    X = pd.concat([X_test_full[feature_cols], X_test_means], axis=1)
+    X = X.reindex(columns=all_cols)
     X = X.replace([np.inf, -np.inf], np.nan).fillna(bundle["median"])
     X_scaled = bundle["scaler"].transform(X)
     return bundle["model"].predict_proba(X_scaled)[:, 1]
@@ -262,7 +281,7 @@ def main() -> None:
                     y_prob = predict_hazard(bundle, test)
                 elif model_name == "mundlak":
                     bundle = joblib.load(config.MODELS_DIR / f"mundlak_{label}.joblib")
-                    y_prob = predict_mundlak(bundle, X_test_full)
+                    y_prob = predict_mundlak(bundle, X_test_full, test, df, df["split"] == "train")
                 elif model_name == "rf":
                     bundle = joblib.load(config.MODELS_DIR / f"rf_{label}.joblib")
                     y_prob = predict_rf(bundle, X_test_full)

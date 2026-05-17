@@ -30,11 +30,10 @@ from sklearn.metrics import (
 from src import config
 
 
-MODEL_NAMES = ["logit", "lasso", "hazard_logit",
+MODEL_NAMES = ["logit", "lasso",
                "mundlak", "xgb", "lgbm", "rf", "gee_independence"]
 SOURCE_CSVS = {
     "val_predictions_baselines.csv": ["logit", "lasso"],
-    "val_predictions_hazard.csv": ["hazard_logit"],
     "val_predictions_mundlak.csv": ["mundlak"],
     "val_predictions_xgboost.csv": ["xgb"],
     "val_predictions_lightgbm.csv": ["lgbm"],
