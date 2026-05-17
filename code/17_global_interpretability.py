@@ -1,7 +1,7 @@
 """Global interpretability and feature importance comparison across all models.
 
 This script:
-1. Loads coefficients from linear models (Logit, Lasso, Hazard, Mundlak, GEE).
+1. Loads coefficients from linear models (Logit, Lasso, Mundlak, GEE).
 2. Loads SHAP importance from tree models (XGBoost, LightGBM, Random Forest).
 3. Produces standardized coefficient bar plots for linear models.
 4. Produces a consensus heatmap/table comparing top features across all models.
@@ -46,7 +46,6 @@ def main():
     coef_files = {
         "logit": metrics_dir / "baselines_coefficients.csv",
         "lasso": metrics_dir / "baselines_coefficients.csv",
-        "hazard": metrics_dir / "hazard_coefficients.csv",
         "gee": metrics_dir / "gee_coefficients.csv",
     }
 
@@ -61,8 +60,6 @@ def main():
         # Filter for the specific model if multiple are in one file
         if model_key in ["logit", "lasso"]:
             df = df[df["model"] == model_key]
-        elif model_key == "hazard":
-             df = df[df["model"].str.startswith("hazard")]
         
         models = df["model"].unique() if "model" in df.columns else [model_key]
         for m in models:
@@ -143,10 +140,9 @@ def main():
         top_pivot = pivot.head(20).drop(columns=["mean_importance", "n_models"])
         top_pivot.index = [config.pretty(f) for f in top_pivot.index]
         # Reorder and rename model columns
-        col_order = ["logit", "lasso", "hazard_logit",
+        col_order = ["logit", "lasso",
                      "gee_independence", "xgb", "lgbm", "rf"]
         col_rename = {"logit": "Logit", "lasso": "Lasso",
-                      "hazard_logit": "Hazard Logit",
                       "gee_independence": "GEE", "xgb": "XGB",
                       "lgbm": "LGBM", "rf": "RF"}
         col_order = [c for c in col_order if c in top_pivot.columns]

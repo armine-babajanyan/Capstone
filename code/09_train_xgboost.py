@@ -1,7 +1,7 @@
 """XGBoost training with Optuna temporal-CV tuning.
 
 For each label (deteriorate_t1, growth_t1):
-  * Uses the gapped expanding-window CV folds materialized by 04_splits.py.
+  * Uses the gapped expanding-window CV folds materialized by 05_splits.py.
   * Optuna maximizes PR-AUC across folds. Default budget is 100 trials;
     override with the N_TRIALS env var.
   * Early stopping within each fold tunes n_estimators; the averaged best

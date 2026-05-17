@@ -6,7 +6,7 @@ For each of the 5 models (logit, lasso, xgb, lgbm, rf) x 2 labels:
   * Operating threshold chosen by maximizing F2 on validation (weights
     recall 2x precision, per Model_Plan.md sec 9).
 
-The thresholds written here are applied to the test set by 10_evaluation.py.
+The thresholds written here are applied to the test set by 13_evaluation.py.
 
 Reads the five val_predictions_*.csv files written by scripts 05-08.
 

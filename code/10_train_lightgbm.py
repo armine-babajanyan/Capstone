@@ -1,6 +1,6 @@
 """LightGBM training with Optuna temporal-CV tuning.
 
-Same structure as 06_train_xgboost.py, with LightGBM's idiomatic
+Same structure as 09_train_xgboost.py, with LightGBM's idiomatic
 hyperparameters (num_leaves instead of max_depth, min_child_samples instead
 of min_child_weight) and LightGBM's native text format for model storage.
 

@@ -1,6 +1,6 @@
 """Random Forest training with Optuna temporal-CV tuning.
 
-Same structure as 06_train_xgboost.py and 07_train_lightgbm.py. RF has no
+Same structure as 09_train_xgboost.py and 10_train_lightgbm.py. RF has no
 early stopping, so n_estimators is a tuned hyperparameter. sklearn's
 RandomForestClassifier does not handle NaN natively, so features are
 median-imputed using training-set medians only.
@@ -39,7 +39,7 @@ from src.preprocessing import log_transform_dollars
 
 
 
-N_TRIALS = int(os.environ.get("N_TRIALS", 25))
+N_TRIALS = int(os.environ.get("N_TRIALS", 20))
 
 
 

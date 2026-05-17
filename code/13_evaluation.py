@@ -202,7 +202,7 @@ def main() -> None:
     thresholds_path = config.RESULTS_DIR / "metrics" / "thresholds.csv"
     if not thresholds_path.exists():
         raise FileNotFoundError(
-            f"{thresholds_path} not found. Run 09_calibration.py first."
+            f"{thresholds_path} not found. Run 12_calibration.py first."
         )
     thresholds = pd.read_csv(thresholds_path)
 

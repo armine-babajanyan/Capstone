@@ -45,6 +45,7 @@ knitr::opts_chunk$set(
   message = FALSE,
   warning = FALSE,
   dev = "png",
+  dpi = 300,
   fig.path = "../results/figures/01_exploration-"
 )
 ```
@@ -296,9 +297,10 @@ df %>%
   labs(title="Observations per Year",
        x="Year",
        y="Number of Bank-Quarter Observations")
+ggsave("../results/figures/01_obs_per_year.png", width=8, height=5)
 ```
 
-### 4.2 Create Human-Readable Date Variables
+### 4.2 Create Readable Date Variables
 
 The raw `date` column is an integer encoding where the origin is 1960-Q1.
 Convert it to explicit `year`, `qtr`, and a proper calendar date (`qtr_date`)
@@ -329,6 +331,7 @@ df %>%
   labs(title="Number of Active Banks per Year",
        x="Year",
        y="Banks")
+ggsave("../results/figures/01_active_banks_per_year.png", width=8, height=5)
 ```
 
 ---
@@ -502,39 +505,6 @@ ggplot(df_key_long, aes(x = year, y = value / 1e3, colour = qtr_label, group = q
        x = "Year", y = "Value (thousands $)",
        colour = "Quarter") +
   theme_minimal(base_size = 12)
-```
-
-### 8.5 Quarter-over-Quarter Growth Rates
-
-Compute QoQ growth for each variable and examine whether certain quarters
-consistently show higher or lower growth (e.g., Q4 window-dressing).
-
-```{r seasonal-growth-rate, fig.width=10, fig.height=8}
-# Quarter-over-quarter growth rate within each year
-df_qoq <- df_key_agg %>%
-  arrange(year, qtr) %>%
-  pivot_longer(cols = c(assets, loans, deposits, equity),
-               names_to  = "variable",
-               values_to = "value") %>%
-  group_by(variable) %>%
-  mutate(qoq_growth = (value / lag(value) - 1) * 100) %>%
-  ungroup() %>%
-  filter(!is.na(qoq_growth)) %>%
-  mutate(variable = factor(variable,
-                           levels = c("assets", "loans", "deposits", "equity"),
-                           labels = c("Assets", "Loans", "Deposits", "Equity")))
-
-ggplot(df_qoq, aes(x = qtr_label, y = qoq_growth, fill = qtr_label)) +
-  geom_boxplot(alpha = 0.7, outlier.size = 0.8) +
-  geom_hline(yintercept = 0, linetype = "dashed", colour = "grey40") +
-  facet_wrap(~ variable, scales = "free_y") +
-  scale_fill_brewer(palette = "Pastel1") +
-  labs(title    = "Quarter-over-Quarter Growth Rates by Quarter",
-       subtitle = "Do certain quarters consistently show higher/lower growth?",
-       x = "Quarter", y = "QoQ Growth (%)",
-       fill = "Quarter") +
-  theme_minimal(base_size = 12) +
-  theme(legend.position = "none")
 ```
 
 ---

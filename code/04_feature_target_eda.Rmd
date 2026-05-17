@@ -30,15 +30,13 @@ OUTPUTS:
   - Inline figures and tables only (no artefacts written to disk)
 
 SECTIONS:
-  A. Target overview — class balance and crisis rate over time
-  B. Univariate analysis — distribution of each feature by group
-  C. Bivariate analysis — feature distribution split by crisis status
-  D. Group-wise summary statistics (mean / median / SD by crisis)
-  E. Statistical discrimination — Wilcoxon tests and standardised
+  A. Statistical discrimination — Wilcoxon tests and standardised
      mean differences (Cohen's d) to rank features by signal strength
-  F. Stratified subgroup analysis — crisis rates and Cohen's d of top
+  B. Bivariate analysis — feature distribution split by crisis status
+  C. Group-wise summary statistics (mean / median / SD by crisis)
+  D. Stratified subgroup analysis — crisis rates and Cohen's d of top
      features within bins of age, employee count, and asset size
-  G. Pre-crisis feature trajectories — median drift of key features in
+  E. Pre-crisis feature trajectories — median drift of key features in
      the five years preceding crisis events, benchmarked to the
      non-crisis baseline
 ================================================================================
@@ -52,7 +50,7 @@ knitr::opts_chunk$set(
   dev      = "png",
   fig.width  = 9,
   fig.height = 6,
-  dpi = 140,
+  dpi = 300,
   fig.path = "../results/figures/04_eda-"
 )
 ```
@@ -232,7 +230,7 @@ log_features <- feature_groups[["Balance sheet (log)"]]
 ```
 
 
-# Part E — Statistical Discrimination
+# Part A — Statistical Discrimination
 
 Distributional differences are quantified with two complementary measures:
 
@@ -245,7 +243,7 @@ A feature is a strong candidate predictor when the Wilcoxon p-value is
 small **and** |d| is not negligible.
 
 
-## 10. Feature Ranking by Effect Size
+## 5. Feature Ranking by Effect Size
 
 ```{r discrim-stats}
 compute_discrim <- function(feat) {
@@ -302,9 +300,10 @@ discrim %>%
        x = "Cohen's d (crisis - non-crisis, standardised)",
        y = NULL) +
   eda_theme()
+ggsave("../results/figures/04_feature_discrimination_ranking.png", width = 10, height = 12)
 ```
 
-## 11. Full Discrimination Table
+## 6. Full Discrimination Table
 
 ```{r discrim-table}
 discrim %>%
@@ -324,7 +323,7 @@ discrim %>%
   kable(caption = "Wilcoxon rank-sum test and Cohen's d for every feature. Sorted by |d|.")
 ```
 
-## 12. Share of Features with a Meaningful Effect
+## 7. Share of Features with a Meaningful Effect
 
 ```{r discrim-summary}
 discrim %>%
@@ -358,12 +357,9 @@ discrim %>%
   theme(legend.position = "none")
 ```
 
----
 
 
----
-
-# Part C — Bivariate Analysis: Feature vs Crisis
+# Part B — Bivariate Analysis: Feature vs Crisis
 
 For every feature we now overlay the conditional distribution under
 `crisis = 0` (blue) and `crisis = 1` (red). Visual separation between the
@@ -408,6 +404,7 @@ p <- p +
   scale_fill_manual(values = crisis_colors) +
   scale_colour_manual(values = crisis_colors) +
   labs(title = title,
+       subtitle = "Ivory background indicates |Cohen's d| >= 0.2",
        x = xlab, y = "Density") +
   eda_theme() +
   theme(
@@ -417,7 +414,8 @@ p <- p +
     axis.text = element_text(size = 11),
     strip.text = element_text(size = 12),     
     legend.text = element_text(size = 11),
-    plot.title = element_text(size = 15, face = "bold", hjust = 0.5)  # centered
+    plot.title = element_text(size = 15, face = "bold", hjust = 0.5),  # centered
+    plot.subtitle = element_text(size = 12, hjust = 0.5, face = "italic")
   )
     
   return(p)
@@ -439,35 +437,28 @@ plot_density(feature_groups[["Financial ratios"]],
              "Financial Ratios: Density by Crisis Status")
 ```
 
-### 8.3 Growth rates
+### 8.3 Growth Rates & Ratio Changes
 
-```{r den-growth, fig.height=5}
-plot_density(feature_groups[["Growth rates"]],
-             "Growth rates: density by crisis status")
+```{r den-growth-ratio, fig.height=10}
+plot_density(c(feature_groups[["Growth rates"]], feature_groups[["Ratio changes"]]),
+             "YOY Growth Rates & Ratio Changes: Density by Crisis Status")
 ```
 
-### 8.4 Ratio changes
-
-```{r den-ratio-chg, fig.height=5}
-plot_density(feature_groups[["Ratio changes"]],
-             "Ratio changes — density by crisis status")
-```
-
-### 8.5 Rolling 3-year std dev
+### 8.4 Rolling 3-year std dev
 
 ```{r den-rolling, fig.height=5}
 plot_density(feature_groups[["Rolling 3y std dev"]],
              "Rolling volatility — density by crisis status")
 ```
 
-### 8.6 Composition
+### 8.5 Composition
 
 ```{r den-comp, fig.height=5}
 plot_density(feature_groups[["Composition"]],
              "Composition — density by crisis status")
 ```
 
-### 8.6.1 Loan Portfolio Composition — Crisis vs Non-Crisis
+### 8.6 Loan Portfolio Composition — Crisis vs Non-Crisis
 
 ```{r pie-loan-composition, fig.height=5, fig.width=10}
 # --- Loan-type proportion columns ---
@@ -530,7 +521,7 @@ ggplot(loan_pie,
         plot.title = element_text(size = 15, face = "bold", hjust = 0.5))
 ```
 
-### 8.6.2 Deposit Composition — Crisis vs Non-Crisis
+### 8.7 Deposit Composition — Crisis vs Non-Crisis
 
 ```{r pie-deposit-composition, fig.height=5, fig.width=10}
 # Demand deposits proportion is prop_demand_dep; time = 1 - demand
@@ -563,14 +554,14 @@ ggplot(dep_avg,
         panel.grid = element_blank())
 ```
 
-### 8.7 Intra-year dynamics
+### 8.8 Intra-year dynamics
 
 ```{r den-intra, fig.height=7}
 plot_density(feature_groups[["Intra-year dynamics"]],
              "Intra-year dynamics — density by crisis status")
 ```
 
-### 8.8 Macroeconomic
+### 8.9 Macroeconomic
 
 ```{r den-macro, fig.height=5}
 plot_density(feature_groups[["Macroeconomic"]],
@@ -619,6 +610,7 @@ plot_box <- function(feats, title, log_y = FALSE) {
     facet_wrap(~ feature_label, scales = "free", ncol = 3) +
     scale_fill_manual(values = crisis_colors) +
     labs(title = title,
+         subtitle = "Ivory background indicates |Cohen's d| >= 0.2",
          x = NULL, y = ylab) +
     eda_theme() +
     theme(legend.position = "none",
@@ -627,7 +619,8 @@ plot_box <- function(feats, title, log_y = FALSE) {
           axis.text = element_text(size = 11),
           strip.text = element_text(size = 12),      # facet title
           legend.text = element_text(size = 11),
-          plot.title = element_text(size = 15, face = "bold", hjust = 0.5))  # centered)
+          plot.title = element_text(size = 15, face = "bold", hjust = 0.5),  # centered
+          plot.subtitle = element_text(size = 12, hjust = 0.5, face = "italic"))
           
   return(p)
 }
@@ -670,7 +663,7 @@ plot_box(feature_groups[["Intra-year dynamics"]],
 
 ---
 
-# Part D — Group-wise Summary Statistics
+## 10. Group-wise Summary Statistics (Part C)
 
 For every feature we report the mean and median under each class, plus
 their ratio (crisis / non-crisis). A ratio far from 1 signals a strong
@@ -704,28 +697,19 @@ summary_by_crisis <- df_model %>%
          mean_diff, median_diff) %>%
   mutate(feature = feature_names[feature]) %>%
   arrange(group, feature)
-
-kable(summary_by_crisis,
-      digits = 4,
-      col.names = c("Group", "Feature",
-                    "Mean (NC)", "Mean (Cr)",
-                    "Median (NC)", "Median (Cr)",
-                    "Mean diff", "Median diff"),
-      caption = "Mean / median by crisis status, per feature")
 ```
 
----
 
-# Part F — Stratified Subgroup Analysis
+## 11. Stratified Subgroup Analysis (Part D)
 
-The discrimination results in Part E are pooled across the whole panel.
+The discrimination results in Part A are pooled across the whole panel.
 A feature that only separates crisis from non-crisis for small banks, or
 only for very young banks, is useful — but tells a different story than
 one that discriminates everywhere. This section bins the panel by age,
 employee count, and asset size, then repeats the bivariate comparison
 within each bin.
 
-## 13. Define Subgroup Bins
+## 12. Define Subgroup Bins
 
 ```{r subgroup-bins}
 # Asset size quartiles (log-based labels so they stay readable)
@@ -750,7 +734,7 @@ df_strata <- df_model %>%
   )
 ```
 
-## 14. Crisis Rate by Subgroup
+## 13. Crisis Rate by Subgroup
 
 A structural view: which kinds of banks are at elevated risk before we
 bring features into the picture.
@@ -783,13 +767,13 @@ plot_crisis_rate_by_bin <- function(bin_col, title) {
 }
 ```
 
-### 14.1 Crisis rate by bank age
+### 13.1 Crisis rate by bank age
 
 ```{r rate-age, fig.height=4}
 subgr1 <- plot_crisis_rate_by_bin("age_bin", "Crisis rate by bank age")
 ```
 
-### 14.2 Crisis rate by employee count
+### 13.2 Crisis rate by employee count
 
 ```{r rate-emp, fig.height=4}
 subgr2 <- plot_crisis_rate_by_bin("emp_bin", "Crisis rate by number of employees")
@@ -798,9 +782,12 @@ subgr2 <- plot_crisis_rate_by_bin("emp_bin", "Crisis rate by number of employees
 
 ```{r subgroups}
 grid.arrange(subgr1, subgr2, ncol = 1)
+ggsave("../results/figures/04_crisis_rate_subgroups.png", 
+       plot = grid.arrange(subgr1, subgr2, ncol = 1),
+       width = 8, height = 8)
 ```
 
-### 14.3 Distribution of Bank Age and Size by Crisis Status
+### 13.3 Distribution of Bank Age and Size by Crisis Status
 
 ```{r density-age-size, fig.height=7}
 p_age <- ggplot(df_model, aes(x = age, fill = crisis_lbl, colour = crisis_lbl)) +
@@ -823,9 +810,9 @@ p_size <- ggplot(df_model %>% filter(num_employees > 0),
 grid.arrange(p_age, p_size, ncol = 1)
 ```
 
-## 15. Does Feature Signal Survive Inside Each Subgroup?
+## 14. Does Feature Signal Survive Inside Each Subgroup?
 
-We pick the top features by pooled |Cohen's d| (from Part E) and
+We pick the top features by pooled |Cohen's d| (from Part A) and
 recompute the effect size *within* each subgroup bin. A heatmap shows
 whether each feature discriminates uniformly or only in specific
 segments.
@@ -842,7 +829,7 @@ quick_d <- function(x, y) {
   (mean(y) - mean(x)) / pooled
 }
 
-# Top features by absolute pooled d (from the `discrim` table built in Part E).
+# Top features by absolute pooled d (from the `discrim` table built in Part A).
 top_feats <- discrim %>%
   filter(!is.na(cohen_d)) %>%
   slice_max(order_by = abs_d, n = 10) %>%
@@ -887,21 +874,21 @@ plot_subgroup_heatmap <- function(bin_col, title) {
 }
 ```
 
-### 15.1 Top features × age bin
+### 14.1 Top features × age bin
 
 ```{r d-by-age, fig.height=6}
 plot_subgroup_heatmap("age_bin",
                       "Cohen's d of top features within age bins")
 ```
 
-### 15.2 Top features × employee count
+### 14.2 Top features × employee count
 
 ```{r d-by-emp, fig.height=6}
 plot_subgroup_heatmap("emp_bin",
                       "Cohen's d of top features within employee-count bins")
 ```
 
-### 15.3 Top features × asset size
+### 14.3 Top features × asset size
 
 ```{r d-by-size, fig.height=6}
 plot_subgroup_heatmap("size_bin",
@@ -910,7 +897,7 @@ plot_subgroup_heatmap("size_bin",
 
 ---
 
-# Part G — Pre-Crisis Feature Trajectories
+## 15. Pre-Crisis Feature Trajectories (Part E)
 
 The strongest case for an early-warning feature set is not that features
 differ *at* a crisis event, but that they drift in a predictable
@@ -1047,7 +1034,9 @@ ggplot(gap_df,
   theme(panel.grid = element_blank())
 ```
 
-```{r final-clean}
+## 19. Final Feature Selection
+
+```{r final-selection}
 train <- df_model %>% filter(year <= 2012)
 feature_cols <- setdiff(names(df_model), c("id_rssd", "year", "crisis", "growth"))
 numeric_features <- feature_cols[sapply(df_model[feature_cols], is.numeric)]
@@ -1171,53 +1160,4 @@ for (target_var in targets) {
 }
 ```
 
-## 19. Final Feature Summary Table
 
-This table summarises the descriptive statistics and effect size (Cohen's d) for each feature.
-
-```{r final-summary-tables, results='asis'}
-for (target_var in targets) {
-  cat("\n### Summary for Target:", target_var, "\n")
-  
-  # Calculate summary stats for all numeric features
-  stats_df <- train %>%
-    select(all_of(numeric_features)) %>%
-    pivot_longer(everything(), names_to = "feature", values_to = "value") %>%
-    filter(!is.na(value) & is.finite(value)) %>%
-    group_by(feature) %>%
-    summarise(
-      Mean = mean(value, na.rm = TRUE),
-      Median = median(value, na.rm = TRUE),
-      Q1 = quantile(value, 0.25, na.rm = TRUE),
-      Q3 = quantile(value, 0.75, na.rm = TRUE),
-      SD = sd(value, na.rm = TRUE),
-      .groups = "drop"
-    )
-    
-  # Recalculate Cohen's d with direction
-  d_stats <- map_dfr(numeric_features, function(feat) {
-    x <- train[[feat]][train[[target_var]] == 0]
-    y <- train[[feat]][train[[target_var]] == 1]
-    x <- x[is.finite(x)]
-    y <- y[is.finite(y)]
-    if (length(x) < 30 | length(y) < 30) {
-      return(tibble(feature = feat, `Cohen's d` = NA_real_, Direction = NA_character_))
-    }
-    d <- tryCatch(effsize::cohen.d(y, x, na.rm = TRUE)$estimate, error = function(e) NA)
-    direction <- ifelse(!is.na(d) & d >= 0, paste("Higher in", target_var), paste("Lower in", target_var))
-    tibble(feature = feat, `Cohen's d` = abs(d), Direction = direction)
-  })
-  
-  # Join with feat_lookup to get Group
-  final_tbl <- d_stats %>%
-    left_join(feat_lookup, by = "feature") %>%
-    left_join(stats_df, by = "feature") %>%
-    mutate(Group = replace_na(group, "Other")) %>%
-    select(Group, Feature = feature, `Cohen's d`, Direction, Mean, Median, Q1, Q3, SD) %>%
-    mutate(Feature = feature_names[Feature]) %>%
-    arrange(desc(`Cohen's d`))
-    
-  print(kable(final_tbl, digits = 4, format = "markdown"))
-  cat("\n")
-}
-```

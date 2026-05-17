@@ -6,7 +6,7 @@ Per Model_Plan.md sec 10:
   * Produce beeswarm summary plot, bar plot of mean |SHAP|, and
     dependence plots for the top-10 features.
   * Cache SHAP arrays to results/shap/ so the symmetry test in
-    12_symmetry_test.py does not recompute them.
+    15_symmetry_test.py does not recompute them.
 
 "Best" here defaults to XGBoost per the plan, but the module exposes
 MODEL_FAMILY so you can rerun on LightGBM instead by setting it to "lgbm".

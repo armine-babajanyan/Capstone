@@ -33,19 +33,23 @@ CLEANING STEPS:
 -->
 
 ```{r setup, include=FALSE}
+library(tidyverse)
 knitr::opts_chunk$set(
   echo = TRUE,
   message = FALSE,
   warning = FALSE,
   dev = "png",
+  dpi = 300,
   fig.path = "../results/figures/02_cleaning-"
 )
+
+# Initialize attrition tracking
+attrition <- tibble(Step = "Raw Data", Banks = 0, Observations = 0)
 ```
 
 ## 1. Load Libraries
 
 ```{r load-libraries}
-library(tidyverse)
 library(lubridate)
 library(skimr)
 library(janitor)
@@ -59,6 +63,11 @@ library(readxl)
 # Merged panel and bank-level quarter counts from 01_data_exploration.Rmd
 df         <- readRDS("../data/processed_data/df.rds")
 bank_panel <- readRDS("../data/processed_data/bank_panel.rds")
+
+attrition <- bind_rows(attrition, 
+  tibble(Step = "Initial Merge", 
+         Banks = n_distinct(df$id_rssd), 
+         Observations = nrow(df)))
 ```
 
 ---
@@ -196,4 +205,34 @@ df_clean <- df_clean %>%
 
 ```{r save-clean}
 saveRDS(df_clean, "../data/processed_data/df_clean.rds")
+```
+
+---
+
+## 11. Cleaning Summary (Attrition Plot)
+
+```{r attrition-plot}
+# Final counts
+attrition <- bind_rows(attrition, 
+  tibble(Step = "Final Cleaned", 
+         Banks = n_distinct(df_clean$id_rssd), 
+         Observations = nrow(df_clean)))
+
+attrition_plot <- attrition %>%
+  mutate(Step = fct_inorder(Step)) %>%
+  pivot_longer(cols = c(Banks, Observations), names_to = "Metric", values_to = "Count") %>%
+  ggplot(aes(x = Step, y = Count, fill = Metric)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = scales::comma(Count)), 
+            position = position_dodge(width = 0.9), 
+            vjust = -0.5, size = 3) +
+  facet_wrap(~ Metric, scales = "free_y") +
+  theme_minimal() +
+  labs(title = "Data Cleaning Attrition",
+       subtitle = "Number of banks and observations remaining after cleaning stages",
+       x = NULL, y = "Count") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+print(attrition_plot)
+ggsave("../results/figures/02_cleaning_attrition.png", plot = attrition_plot, width = 10, height = 6)
 ```

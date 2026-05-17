@@ -1,6 +1,6 @@
 """Temporal train/val/test split and gapped expanding-window CV folds.
 
-The executable that materializes splits to disk is `code/04_splits.py`.
+The executable that materializes splits to disk is `code/05_splits.py`.
 This module holds the *functions* that script (and downstream training
 scripts) import.
 """

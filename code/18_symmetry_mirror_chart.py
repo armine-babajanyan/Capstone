@@ -1,7 +1,7 @@
 """LGBM SHAP symmetry mirror-bar chart.
 
 Produces a single publication-quality butterfly bar chart showing
-mean |SHAP| for the top-5 crisis ∪ top-5 growth LightGBM features,
+mean |SHAP| for the top-10 crisis ∪ top-10 growth LightGBM features,
 with Spearman ρ annotations quantifying directional symmetry.
 
 Reads:
@@ -77,7 +77,7 @@ def bin_curve(x: np.ndarray, s: np.ndarray, n_bins: int = N_BINS):
 
 
 def compute_spearman(feat, sv_c, X_c, feats_c, sv_g, X_g, feats_g):
-    """Spearman ρ between crisis SHAP curve and negated growth SHAP curve."""
+    """Spearman ρ between crisis SHAP curve and growth SHAP curve."""
     if feat not in feats_c or feat not in feats_g:
         return np.nan, np.nan
 
@@ -97,7 +97,7 @@ def compute_spearman(feat, sv_c, X_c, feats_c, sv_g, X_g, feats_g):
 
     m_c = np.isin(np.round(pct_c, 4), common)
     m_g = np.isin(np.round(pct_g, 4), common)
-    rho, pval = spearmanr(ms_c[m_c], -ms_g[m_g])
+    rho, pval = spearmanr(ms_c[m_c], ms_g[m_g])
     return rho, pval
 
 
@@ -197,7 +197,7 @@ def main() -> None:
 
     # Footnote explaining ρ
     fig.text(0.5, -0.02,
-             "ρ = Spearman correlation between binned SHAP(crisis) and −SHAP(growth)",
+             "ρ = Spearman correlation between binned SHAP(crisis) and SHAP(growth)",
              ha="center", va="top", fontsize=8.5, color="#555555", fontstyle="italic")
 
     fig.tight_layout()

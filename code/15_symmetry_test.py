@@ -1,7 +1,7 @@
 """Symmetry test — deterioration vs growth SHAP drivers.
 
 Per Model_Plan.md sec 10 item 3:
-  1. Load cached SHAP values from 15_shap_analysis.py for both labels.
+  1. Load cached SHAP values from 14_shap_analysis.py for both labels.
   2. Rank features by mean |SHAP| and align the top-15 features appearing
      in either label.
   3. For each shared feature, bin observations by percentile of the
@@ -47,7 +47,7 @@ def load_shap(family: str, label: str):
     path = config.RESULTS_DIR / "shap" / f"shap_values_{family}_{label}.npz"
     if not path.exists():
         raise FileNotFoundError(
-            f"{path} missing -- run 15_shap_analysis.py first."
+            f"{path} missing -- run 14_shap_analysis.py first."
         )
     with np.load(path, allow_pickle=False) as z:
         values = z["values"]

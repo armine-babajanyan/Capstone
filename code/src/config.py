@@ -18,9 +18,9 @@ ID_COLS = ["id_rssd", "year"]
 # Feature-year boundaries. Row at year t has a label describing year t+1.
 # The one-year gaps (2014, 2018) prevent training labels from leaking into
 # validation/test features.
-TRAIN_YEARS = (1985, 2012)
-VAL_YEARS = (2014, 2017)
-TEST_YEARS = (2019, 2023)
+TRAIN_YEARS = (1980, 2011)
+VAL_YEARS = (2013, 2016)
+TEST_YEARS = (2018, 2023)
 
 # Columns used to *construct* the label. Must never appear as features.
 LABEL_COMPONENT_COLS = [

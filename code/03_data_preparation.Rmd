@@ -49,6 +49,7 @@ knitr::opts_chunk$set(
   message = FALSE,
   warning = FALSE,
   dev = "png",
+  dpi = 300,
   fig.path = "../results/figures/03_prep-"
 )
 ```
@@ -345,28 +346,7 @@ df_clean %>%
 
 ## 7. Internal Balance-Sheet Targets
 
-### 7.1 Net Loss Flag
-
-Flag banks that post a net loss (negative `ytdnetinc`) in the *next* year.
-`lead(..., 1)` shifts the indicator forward so the flag appears on the
-current year's features.
-
-# ```{r loss-flag}
-# df_clean <- df_clean %>%
-#   arrange(id_rssd, year) %>%
-#   group_by(id_rssd) %>%
-#   mutate(
-#     loss_flag = lead(ifelse(ytdnetinc > 0, 0, 1), 1)
-#   ) %>%
-#   ungroup()
-# ```
-
-# ```{r count-losses}
-# # Sanity check: total bank-years followed by a net loss
-# sum(df_clean$loss_flag, na.rm = TRUE)
-# ```
-
-### 7.2 Critically Undercapitalised Flag
+### 7.1 Critically Undercapitalised Flag
 
 A bank is critically undercapitalised if its equity-to-assets ratio falls
 below 2% (the PCA threshold). Again, `lead()` shifts to the next year.
@@ -385,22 +365,7 @@ df_clean <- df_clean %>%
 ```{r count-undercapitalized}
 sum(df_clean$critically_undercapitalized_flag == 1, na.rm = TRUE)
 ```
-
-# ```{r plot-undercapitalized}
-# # Visualise loss-flag counts over time
-# df_clean %>%
-#   group_by(year) %>%
-#   summarise(fails = sum(loss_flag == 1, na.rm = TRUE)) %>%
-#   ggplot(aes(x = year, y = fails)) +
-#   geom_line() +
-#   geom_point() +
-#   labs(
-#     title = "Number of Banks with Net Losses per Year",
-#     x = "Year",
-#     y = "Number of Banks"
-#   ) +
-#   theme_minimal()
-# ```
+`
 
 
 ## 8. Clean Up and Composite Crisis Target
@@ -566,9 +531,9 @@ sum(df_clean$year >= 1980, na.rm = TRUE)
 sum(df_clean$crisis == 1 & df_clean$year >= 1980, na.rm = TRUE)/sum(df_clean$year >= 1980, na.rm = TRUE)
 ```
 
-### 9.5 Filter to Post-1978
+### 9.5 Filter to Post-1980
 
-Restrict the panel to years >= 1978 to align with macroeconomic data
+Restrict the panel to years >= 1980 to align with macroeconomic data
 availability and regulatory regime relevance.
 
 ```{r filter-post-1978}
@@ -944,15 +909,9 @@ cat("Crisis rate:", round(mean(df_model$crisis, na.rm = TRUE) * 100, 2), "%\n")
 cat("Growth rate:", round(mean(df_model$growth, na.rm = TRUE) * 100, 2), "%\n")
 ```
 
-## 20. Pairwise Correlation Check
-
-Compute the pairwise correlation matrix for all numeric features and
-list pairs sorted by absolute correlation. Highly correlated features
-may cause multicollinearity issues in some model families.
 
 
-
-## 21. Export Model-Ready Dataset
+## 20. Export Model-Ready Dataset
 
 ```{r save-model-data}
 write.csv(df_model, "../data/processed_data/df_model.csv", row.names = FALSE)

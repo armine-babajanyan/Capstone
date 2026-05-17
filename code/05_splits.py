@@ -8,7 +8,7 @@ Downstream scripts merge this file onto df_clean.csv on (id_rssd, year).
 import sys
 from pathlib import Path
 
-# Make `from src import ...` work when running `python code/04_splits.py`
+# Make `from src import ...` work when running `python code/05_splits.py`
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pandas as pd

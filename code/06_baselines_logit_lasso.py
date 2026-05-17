@@ -5,7 +5,7 @@ For each label (deteriorate_t1, growth_t1):
     with all statistics computed on the *training* window only.
   * Plain logit.
   * LASSO with C chosen by temporal CV (maximizing PR-AUC), using the gapped
-    expanding-window folds produced by 04_splits.py.
+    expanding-window folds produced by 05_splits.py.
   * Evaluate on the validation window, save models, coefficients, val preds.
 
 Does not touch the test set — that is script 11's job.
@@ -165,7 +165,7 @@ def main() -> None:
         # ---- Plain logit ----
         print("  Plain logit...")
         logit = LogisticRegression(
-            penalty=None, solver="lbfgs", max_iter=2000,
+            C=1e10, solver="lbfgs", max_iter=2000,
             class_weight="balanced", random_state=config.RANDOM_SEED,
         ).fit(X_train_s, y_train, sample_weight=sample_weight)
 
@@ -186,7 +186,8 @@ def main() -> None:
         print("  LASSO (L1) with temporal CV (scoring=PR-AUC)...")
         lasso = LogisticRegressionCV(
             Cs=np.logspace(-3, 2, 10),
-            penalty="l1", solver="saga",
+            penalty="elasticnet", solver="saga",
+            l1_ratios=[1],
             scoring="average_precision",
             cv=cv_folds,
             class_weight="balanced",
